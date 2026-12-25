@@ -19,16 +19,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.foundation.Canvas
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -241,43 +241,7 @@ private fun AppRoot(prefs: Prefs) {
                             )
                         }
                     },
-                )
-
-                // 加号铺满整屏的过渡遮罩（铺满后 AddProviderPage 的同色背景无缝接手）
-                if (addExpanding) {
-                    val bgColor = MaterialTheme.colorScheme.background
-                    val darkBg = bgColor.luminance() < 0.5f
-                    val glassStart = if (darkBg) Color(0xFF2A2D36) else Color.White
-                    val p = addReveal.value
-                    val origin = addOrigin
-                    val density = LocalDensity.current
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val startC = if (origin != Offset.Unspecified) {
-                            origin
-                        } else {
-                            Offset(
-                                size.width - with(density) { 45.dp.toPx() },
-                                size.height - with(density) { 72.dp.toPx() },
-                            )
-                        }
-                        val maxR = listOf(
-                            Offset.Zero,
-                            Offset(size.width, 0f),
-                            Offset(0f, size.height),
-                            Offset(size.width, size.height),
-                        ).maxOf { (it - startC).getDistance() }
-                        val startR = with(density) { 29.dp.toPx() }
-                        val r = startR + (maxR - startR) * p
-                        val col = lerp(glassStart, bgColor, (p * 2.2f).coerceIn(0f, 1f))
-                        drawCircle(color = col, radius = r, center = startC)
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.6f * (1f - p)),
-                            radius = r,
-                            center = startC,
-                            style = Stroke(width = with(density) { 1.5.dp.toPx() }),
-                        )
-                    }
-                } { _ ->
+                ) { _ ->
                     // 不消费 dock 高度，列表可以直接绘制到胶囊和系统导航栏后面。
                     Row(Modifier.fillMaxSize()) {
                         if (sideDock && !addExpanding && screen != Screen.Add) {
@@ -374,6 +338,42 @@ private fun AppRoot(prefs: Prefs) {
                 )
                         }
                         }
+                    }
+                }
+
+                // 加号铺满整屏的过渡遮罩（铺满后 AddProviderPage 的同色背景无缝接手）
+                if (addExpanding) {
+                    val bgColor = MaterialTheme.colorScheme.background
+                    val darkBg = bgColor.luminance() < 0.5f
+                    val glassStart = if (darkBg) Color(0xFF2A2D36) else Color.White
+                    val p = addReveal.value
+                    val origin = addOrigin
+                    val density = LocalDensity.current
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val startC = if (origin != Offset.Unspecified) {
+                            origin
+                        } else {
+                            Offset(
+                                size.width - with(density) { 45.dp.toPx() },
+                                size.height - with(density) { 72.dp.toPx() },
+                            )
+                        }
+                        val maxR = listOf(
+                            Offset.Zero,
+                            Offset(size.width, 0f),
+                            Offset(0f, size.height),
+                            Offset(size.width, size.height),
+                        ).maxOf { (it - startC).getDistance() }
+                        val startR = with(density) { 29.dp.toPx() }
+                        val r = startR + (maxR - startR) * p
+                        val col = lerp(glassStart, bgColor, (p * 2.2f).coerceIn(0f, 1f))
+                        drawCircle(color = col, radius = r, center = startC)
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.6f * (1f - p)),
+                            radius = r,
+                            center = startC,
+                            style = Stroke(width = with(density) { 1.5.dp.toPx() }),
+                        )
                     }
                 }
 

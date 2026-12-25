@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -65,7 +66,12 @@ import kotlin.math.roundToInt
  * 与官方教学示例的差别：选中水滴透镜泡「常态也带折射」，按酷安配方做薄边缘圈、轻磨砂与高光。
  */
 
-enum cla@Composable
+enum class QuotaDestination {
+    HOME,
+    SETTINGS,
+}
+
+@Composable
 fun QuotaBottomDock(
     backdrop: Backdrop,
     selected: QuotaDestination,
@@ -214,8 +220,7 @@ fun QuotaBottomDock(
             modifier = Modifier
                 .size(58.dp)
                 .onGloballyPositioned { coords ->
-                    val p = coords.positionInRoot()
-                    onAddOrigin(Offset(p.x + coords.size.width / 2f, p.y + coords.size.height / 2f))
+                    onAddOrigin(coords.boundsInRoot().center)
                 }
                 .drawBackdrop(
                     backdrop = backdrop,
@@ -269,12 +274,6 @@ fun QuotaBottomDock(
                     tint = primary,
                     modifier = Modifier.size(26.dp),
                 )
-            }
-        }
-    }
-}
-
-              )
             }
         }
     }
