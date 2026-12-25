@@ -146,17 +146,18 @@ fun QuotaBottomDock(
             val density = LocalDensity.current
             val slotWidthPx = constraints.maxWidth / 2f
 
+            // 选中泡严格对齐槽位：水平中心 = (posAnim + 0.5) * slotWidth，垂直居中于 62dp 胶囊（上下各留 6dp）
+            val insetPx = with(density) { 4.dp.toPx() }
+            val bubbleW = with(density) { (slotWidthPx - 2f * insetPx).toDp() }
             Box(
                 modifier = Modifier
-                    .offset { IntOffset((posAnim.value * slotWidthPx).roundToInt(), 0) }
-                    .width(with(density) { slotWidthPx.toDp() })
-                    .padding(horizontal = 4.dp)
-                    .height(62.dp)
-                    .padding(vertical = 5.dp)
-                    .height(52.dp)
+                    .align(Alignment.CenterStart)
+                    .offset { IntOffset((posAnim.value * slotWidthPx + insetPx).roundToInt(), 0) }
+                    .width(bubbleW)
+                    .height(50.dp)
                     .drawBackdrop(
                         backdrop = backdrop,
-                        shape = { bubbleShape },
+                        shape = { RoundedCornerShape(25.dp) },
                         effects = {
                             vibrancy()
                             blur(6f.dp.toPx())

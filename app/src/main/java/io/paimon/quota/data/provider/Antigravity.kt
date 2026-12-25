@@ -66,12 +66,11 @@ internal object AntigravityProvider {
         "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
     )
     private const val MODELS_URL = "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels"
-    private const val CODE_ASSIST_BODY = "{\"metadata\":{\"pluginType\":\"GEMINI\"}}"
+    private const val CODE_ASSIST_BODY = "{\"metadata\":{\"ideType\":9,\"platform\":5,\"pluginType\":2}}"
     private const val CALLBACK_PORT = 51121
     private const val CALLBACK_PATH = "/oauth-callback"
     private const val REDIRECT_URI = "http://localhost:$CALLBACK_PORT$CALLBACK_PATH"
-    private const val CLIENT_METADATA =
-        "{\"ideType\":\"ANTIGRAVITY\",\"platform\":\"ANDROID\",\"pluginType\":\"GEMINI\"}"
+    private const val CLIENT_METADATA = "{\"ideType\":9,\"platform\":5,\"pluginType\":2}"
     private val SCOPES = listOf(
         "https://www.googleapis.com/auth/cloud-platform",
         "https://www.googleapis.com/auth/userinfo.email",
@@ -600,8 +599,9 @@ internal object AntigravityProvider {
 
     private fun quotaHeaders(accessToken: String): Map<String, String> = bearer(accessToken) + mapOf(
         "Content-Type" to "application/json",
-        "User-Agent" to "Antigravity/1.0.0",
+        "User-Agent" to "antigravity/hub/2.41.0 (aidev_client; os_type=windows; arch=amd64)",
         "Client-Metadata" to CLIENT_METADATA,
+        "X-Goog-Api-Client" to "google-api-nodejs-client/10.3.0",
     )
 
     private data class CodeAssistInfo(
