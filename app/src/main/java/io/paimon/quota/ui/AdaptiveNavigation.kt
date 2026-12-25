@@ -146,18 +146,24 @@ fun QuotaBottomDock(
             val density = LocalDensity.current
             val slotWidthPx = constraints.maxWidth / 2f
 
-            // 选中泡严格对齐槽位：水平中心 = (posAnim + 0.5) * slotWidth，垂直居中于 62dp 胶囊（上下各留 6dp）
-            val insetPx = with(density) { 4.dp.toPx() }
-            val bubbleW = with(density) { (slotWidthPx - 2f * insetPx).toDp() }
+            // 药丸位置全部按像素坐标精确计算：上下边距同为 (62dp - 48dp)/2 = 7dp，左右在槽位内严格对称居中
+            val bubbleWidthPx = slotWidthPx - with(density) { 8.dp.toPx() }
+            val bubbleHeightPx = with(density) { 48.dp.toPx() }
+            val bubbleTopPx = (constraints.maxHeight - bubbleHeightPx) / 2f
+            val bubbleWidthDp = with(density) { bubbleWidthPx.toDp() }
+            val bubbleHeightDp = with(density) { bubbleHeightPx.toDp() }
+
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .offset { IntOffset((posAnim.value * slotWidthPx + insetPx).roundToInt(), 0) }
-                    .width(bubbleW)
-                    .height(50.dp)
+                    .offset {
+                        val xPx = posAnim.value * slotWidthPx + (slotWidthPx - bubbleWidthPx) / 2f
+                        IntOffset(xPx.roundToInt(), bubbleTopPx.roundToInt())
+                    }
+                    .width(bubbleWidthDp)
+                    .height(bubbleHeightDp)
                     .drawBackdrop(
                         backdrop = backdrop,
-                        shape = { RoundedCornerShape(25.dp) },
+                        shape = { RoundedCornerShape(24.dp) },
                         effects = {
                             vibrancy()
                             blur(6f.dp.toPx())
@@ -179,7 +185,7 @@ fun QuotaBottomDock(
                         },
                         onDrawSurface = {
                             drawRect(
-                                if (isLight) Color.White.copy(alpha = 0.46f)
+                                if (isLight) Color.White.copy(alpha = 0.50f)
                                 else Color.White.copy(alpha = 0.14f)
                             )
                         },
