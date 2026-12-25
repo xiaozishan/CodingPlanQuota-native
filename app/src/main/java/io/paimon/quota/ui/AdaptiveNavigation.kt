@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,8 +39,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -62,26 +65,21 @@ import kotlin.math.roundToInt
  * 与官方教学示例的差别：选中水滴透镜泡「常态也带折射」，按酷安配方做薄边缘圈、轻磨砂与高光。
  */
 
-enum class QuotaDestination {
-    HOME,
-    SETTINGS,
-}
-
-@Composable
+enum cla@Composable
 fun QuotaBottomDock(
     backdrop: Backdrop,
     selected: QuotaDestination,
     onSelect: (QuotaDestination) -> Unit,
     onAdd: () -> Unit,
+    onAddOrigin: (Offset) -> Unit = {},
 ) {
     val isLight = !isSystemInDarkTheme()
     val primary = MaterialTheme.colorScheme.primary
     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val barShape = RoundedCornerShape(32.dp)
-    // 黄金比例小泡：44dp 高 × 71dp 宽（≈ φ 1.618），不拉满槽位，呈圆润长方形
-    val bubbleShape = RoundedCornerShape(16.dp)
+    val barShape = RoundedCornerShape(31.dp)
+    val bubbleShape = RoundedCornerShape(26.dp)
 
-    // 主胶囊槽位：0=额度（左），1=设置（右）
+    // 槽位：0=额度（左），1=设置（右）；整个 dock 横向收窄，纵轴尺寸保持原样
     val posAnim = remember { Animatable(if (selected == QuotaDestination.SETTINGS) 1f else 0f) }
     LaunchedEffect(selected) {
         val target = if (selected == QuotaDestination.SETTINGS) 1f else 0f
@@ -97,12 +95,12 @@ fun QuotaBottomDock(
             .navigationBarsPadding()
             .padding(start = 16.dp, end = 16.dp, bottom = 14.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.Center,
     ) {
-        // 主胶囊：明确 color 内嵌透明度的投影（不再被二次相乘变 1%）+ 细描边
+        // 横向收窄的主胶囊：宽度 196dp，高度仍为 62dp，选中泡随槽位同比缩小
         BoxWithConstraints(
             modifier = Modifier
-                .weight(1f)
+                .width(196.dp)
                 .height(62.dp)
                 .drawBackdrop(
                     backdrop = backdrop,
@@ -122,81 +120,66 @@ fun QuotaBottomDock(
                         Shadow(
                             radius = 20.dp,
                             offset = DpOffset(0.dp, 6.dp),
-                            color = Color.Black.copy(alpha = if (isLight) 0.22f else 0.42f),
+                            color = Color.Black.copy(alpha = if (isLight) 0.20f else 0.40f),
                             alpha = 1f,
                         )
                     },
                     onDrawSurface = {
                         drawRect(
-                            if (isLight) Color.White.copy(alpha = 0.46f)
+                            if (isLight) Color.White.copy(alpha = 0.44f)
                             else Color(0xFF1C1E26).copy(alpha = 0.46f)
                         )
                     },
                 )
                 .border(
                     1.dp,
-                    if (isLight) Color.Black.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.15f),
+                    if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f),
                     barShape,
                 ),
         ) {
             val density = LocalDensity.current
             val slotWidthPx = constraints.maxWidth / 2f
 
-            // 移动外框负责跨槽位移，内部水滴泡居中固定黄金尺寸
             Box(
                 modifier = Modifier
                     .offset { IntOffset((posAnim.value * slotWidthPx).roundToInt(), 0) }
                     .width(with(density) { slotWidthPx.toDp() })
-                    .fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(71.dp)
-                        .height(44.dp)
-                        .drawBackdrop(
-                            backdrop = backdrop,
-                            shape = { bubbleShape },
-                            effects = {
-                                vibrancy()
-                                lens(
-                                    refractionHeight = 8f.dp.toPx(),
-                                    refractionAmount = 16f.dp.toPx(),
-                                    depthEffect = true,
-                                    chromaticAberration = true,
-                                )
-                            },
-                            highlight = { Highlight.Default },
-                            shadow = {
-                                Shadow(
-                                    radius = 12.dp,
-                                    offset = DpOffset(0.dp, 3.dp),
-                                    color = Color.Black.copy(alpha = if (isLight) 0.20f else 0.36f),
-                                    alpha = 1f,
-                                )
-                            },
-                            innerShadow = {
-                                InnerShadow(
-                                    radius = 5.dp,
-                                    offset = DpOffset(0.dp, 2.dp),
-                                    color = Color.Black.copy(alpha = 0.14f),
-                                    alpha = 1f,
-                                )
-                            },
-                            onDrawSurface = {
-                                drawRect(
-                                    if (isLight) Color.White.copy(alpha = 0.72f)
-                                    else Color.White.copy(alpha = 0.20f)
-                                )
-                            },
-                        )
-                        .border(
-                            1.dp,
-                            if (isLight) Color.Black.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.18f),
-                            bubbleShape,
-                        ),
-                )
-            }
+                    .padding(horizontal = 4.dp)
+                    .height(62.dp)
+                    .padding(vertical = 5.dp)
+                    .height(52.dp)
+                    .drawBackdrop(
+                        backdrop = backdrop,
+                        shape = { bubbleShape },
+                        effects = {
+                            vibrancy()
+                            lens(
+                                refractionHeight = 7f.dp.toPx(),
+                                refractionAmount = 14f.dp.toPx(),
+                                depthEffect = true,
+                                chromaticAberration = true,
+                            )
+                        },
+                        highlight = { Highlight.Default },
+                        shadow = {
+                            Shadow(
+                                radius = 10.dp,
+                                offset = DpOffset(0.dp, 3.dp),
+                                color = Color.Black.copy(alpha = if (isLight) 0.18f else 0.32f),
+                                alpha = 1f,
+                            )
+                        },
+                        innerShadow = {
+                            InnerShadow(radius = 5.dp, alpha = 0.5f)
+                        },
+                        onDrawSurface = {
+                            drawRect(
+                                if (isLight) Color.White.copy(alpha = 0.62f)
+                                else Color.White.copy(alpha = 0.16f)
+                            )
+                        },
+                    ),
+            )
 
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -224,10 +207,16 @@ fun QuotaBottomDock(
             }
         }
 
-        // 右侧独立液态玻璃加号圆钮：同样补齐明显外阴影与细描边
+        Spacer(Modifier.width(10.dp))
+
+        // 右侧旁边的独立液态玻璃加号圆钮
         Box(
             modifier = Modifier
                 .size(58.dp)
+                .onGloballyPositioned { coords ->
+                    val p = coords.positionInRoot()
+                    onAddOrigin(Offset(p.x + coords.size.width / 2f, p.y + coords.size.height / 2f))
+                }
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { CircleShape },
@@ -246,20 +235,20 @@ fun QuotaBottomDock(
                         Shadow(
                             radius = 20.dp,
                             offset = DpOffset(0.dp, 6.dp),
-                            color = Color.Black.copy(alpha = if (isLight) 0.22f else 0.42f),
+                            color = Color.Black.copy(alpha = if (isLight) 0.20f else 0.40f),
                             alpha = 1f,
                         )
                     },
                     onDrawSurface = {
                         drawRect(
-                            if (isLight) Color.White.copy(alpha = 0.50f)
+                            if (isLight) Color.White.copy(alpha = 0.48f)
                             else Color(0xFF1C1E26).copy(alpha = 0.48f)
                         )
                     },
                 )
                 .border(
                     1.dp,
-                    if (isLight) Color.Black.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.15f),
+                    if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f),
                     CircleShape,
                 ),
             contentAlignment = Alignment.Center,
@@ -280,6 +269,12 @@ fun QuotaBottomDock(
                     tint = primary,
                     modifier = Modifier.size(26.dp),
                 )
+            }
+        }
+    }
+}
+
+              )
             }
         }
     }
