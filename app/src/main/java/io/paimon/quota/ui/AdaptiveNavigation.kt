@@ -3,8 +3,9 @@ package io.paimon.quota.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,10 +24,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,19 +31,29 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
@@ -55,20 +61,114 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
+import com.kyant.capsule.ContinuousCapsule
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlinx.coroutines.launch
 
-/**
- * 酷安 v16 风格液态玻璃底栏（Coolapk-style Liquid Glass Bottom Bar）
- * 底层使用 io.github.kyant0:backdrop 的 AGSL lens 折射/色散 shader（与酷安 v16 同谱系）。
- * 与官方教学示例的差别：选中水滴透镜泡「常态也带折射」，按酷安配方做薄边缘圈、轻磨砂与高光。
- */
 
 enum class QuotaDestination {
     HOME,
     SETTINGS,
+}
+
+private val RoundHomeIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "RoundHome",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2.1f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(3.6f, 11.0f)
+            // smooth curved roof using cubicTo
+            curveTo(4.2f, 10.0f, 4.6f, 9.6f, 5.2f, 9.1f)
+            lineTo(10.1f, 4.7f)
+            curveTo(11.2f, 3.6f, 12.8f, 3.6f, 13.9f, 4.7f)
+            lineTo(18.8f, 9.1f)
+            curveTo(19.4f, 9.6f, 19.8f, 10.0f, 20.4f, 11.0f)
+            // rounded body
+            moveTo(6.0f, 9.5f)
+            lineTo(6.0f, 17.4f)
+            curveTo(6.0f, 18.8f, 6.8f, 19.6f, 8.2f, 19.6f)
+            lineTo(15.8f, 19.6f)
+            curveTo(17.2f, 19.6f, 18.0f, 18.8f, 18.0f, 17.4f)
+            lineTo(18.0f, 9.5f)
+            // rounded door arch
+            moveTo(10.0f, 19.6f)
+            lineTo(10.0f, 15.0f)
+            curveTo(10.0f, 14.2f, 10.9f, 13.4f, 12.0f, 13.4f)
+            curveTo(13.1f, 13.4f, 14.0f, 14.2f, 14.0f, 15.0f)
+            lineTo(14.0f, 19.6f)
+        }
+    }.build()
+}
+
+private val RoundSettingsIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "RoundSettings",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            val n = 96
+            for (i in 0..n) {
+                val t = (2.0 * Math.PI * i) / n
+                val r = 8.1 + 1.35 * cos(8 * t)
+                val x = (12.0 + r * cos(t)).toFloat()
+                val y = (12.0 + r * sin(t)).toFloat()
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
+            val cr = 3.2
+            val n2 = 48
+            for (i in 0..n2) {
+                val t = (2.0 * Math.PI * i) / n2
+                val x = (12.0 + cr * cos(t)).toFloat()
+                val y = (12.0 + cr * sin(t)).toFloat()
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
+        }
+    }.build()
+}
+
+private val RoundAddIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "RoundAdd",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2.4f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(12f, 5.4f)
+            lineTo(12f, 18.6f)
+            moveTo(5.4f, 12f)
+            lineTo(18.6f, 12f)
+        }
+    }.build()
 }
 
 @Composable
@@ -82,17 +182,19 @@ fun QuotaBottomDock(
     val isLight = !isSystemInDarkTheme()
     val primary = MaterialTheme.colorScheme.primary
     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
-    // 外胶囊圆角 31dp（62/2），药丸圆角 25dp（50/2）且四周内缩统一 6dp -> 严格同心平行曲率
-    val barShape = RoundedCornerShape(31.dp)
-    val bubbleShape = RoundedCornerShape(25.dp)
 
+    val scope = rememberCoroutineScope()
     val posAnim = remember { Animatable(if (selected == QuotaDestination.SETTINGS) 1f else 0f) }
+    val pressAnim = remember { Animatable(0f) }
+    var dragging by remember { mutableStateOf(false) }
+
     LaunchedEffect(selected) {
-        val target = if (selected == QuotaDestination.SETTINGS) 1f else 0f
-        posAnim.animateTo(
-            target,
-            animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f, visibilityThreshold = 0.01f),
-        )
+        if (!dragging) {
+            posAnim.animateTo(
+                if (selected == QuotaDestination.SETTINGS) 1f else 0f,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f, visibilityThreshold = 0.01f),
+            )
+        }
     }
 
     Row(
@@ -103,13 +205,14 @@ fun QuotaBottomDock(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
+        // 图标胶囊：只显示圆润图标不显示文字，采用 G2 连续曲率胶囊形状
         BoxWithConstraints(
             modifier = Modifier
-                .width(196.dp)
+                .width(148.dp)
                 .height(62.dp)
                 .drawBackdrop(
                     backdrop = backdrop,
-                    shape = { barShape },
+                    shape = { ContinuousCapsule },
                     effects = {
                         vibrancy()
                         blur(16f.dp.toPx())
@@ -131,20 +234,20 @@ fun QuotaBottomDock(
                     },
                     onDrawSurface = {
                         drawRect(
-                            if (isLight) Color.White.copy(alpha = 0.30f)
-                            else Color(0xFF1C1E26).copy(alpha = 0.34f)
+                            if (isLight) Color.White.copy(alpha = 0.32f)
+                            else Color(0xFF1C1E26).copy(alpha = 0.36f)
                         )
                     },
                 ),
         ) {
             val density = LocalDensity.current
             val slotWidthPx = constraints.maxWidth / 2f
-            // 四边统一 6dp 内缩：y 上下各 6dp（高 50dp），x 槽内左右各 6dp（宽 slotWidth - 12dp = 86dp）
             val insetPx = with(density) { 6.dp.toPx() }
             val bubbleWidthPx = slotWidthPx - 2f * insetPx
             val bubbleHeightPx = constraints.maxHeight - 2f * insetPx
             val bubbleW = with(density) { bubbleWidthPx.toDp() }
             val bubbleH = with(density) { bubbleHeightPx.toDp() }
+            val press = pressAnim.value.coerceIn(0f, 1f)
 
             Box(
                 modifier = Modifier
@@ -152,34 +255,38 @@ fun QuotaBottomDock(
                         val xPx = posAnim.value * slotWidthPx + insetPx
                         IntOffset(xPx.roundToInt(), insetPx.roundToInt())
                     }
+                    .graphicsLayer {
+                        scaleX = 1f + 0.20f * press
+                        scaleY = 1f + 0.14f * press
+                    }
                     .width(bubbleW)
                     .height(bubbleH)
                     .drawBackdrop(
                         backdrop = backdrop,
-                        shape = { bubbleShape },
+                        shape = { ContinuousCapsule },
                         effects = {
                             vibrancy()
-                            blur(6f.dp.toPx())
+                            blur((4f + 4f * press).dp.toPx())
                             lens(
-                                refractionHeight = 6f.dp.toPx(),
-                                refractionAmount = 10f.dp.toPx(),
-                                depthEffect = false,
+                                refractionHeight = (6f + 5f * press).dp.toPx(),
+                                refractionAmount = (10f + 12f * press).dp.toPx(),
+                                depthEffect = true,
                                 chromaticAberration = false,
                             )
                         },
                         highlight = null,
                         shadow = {
                             Shadow(
-                                radius = 10.dp,
-                                offset = DpOffset(0.dp, 3.dp),
-                                color = Color.Black.copy(alpha = if (isLight) 0.16f else 0.30f),
+                                radius = (10.dp + (8 * press).dp),
+                                offset = DpOffset(0.dp, (3 + 2 * press).dp),
+                                color = Color.Black.copy(alpha = if (isLight) 0.18f + 0.06f * press else 0.32f),
                                 alpha = 1f,
                             )
                         },
                         onDrawSurface = {
                             drawRect(
-                                if (isLight) Color.White.copy(alpha = 0.52f)
-                                else Color.White.copy(alpha = 0.14f)
+                                if (isLight) Color.White.copy(alpha = 0.50f + 0.10f * press)
+                                else Color.White.copy(alpha = 0.14f + 0.06f * press)
                             )
                         },
                     ),
@@ -190,28 +297,78 @@ fun QuotaBottomDock(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val isHome = selected == QuotaDestination.HOME
-                CoolapkTab(
-                    icon = Icons.Filled.Home,
-                    label = "额度",
+                RoundTabIcon(
+                    icon = RoundHomeIcon,
                     active = isHome,
                     activeColor = primary,
                     inactiveColor = inactiveColor,
                     modifier = Modifier.weight(1f),
-                    onClick = { onSelect(QuotaDestination.HOME) },
                 )
-                CoolapkTab(
-                    icon = Icons.Filled.Settings,
-                    label = "设置",
+                RoundTabIcon(
+                    icon = RoundSettingsIcon,
                     active = !isHome,
                     activeColor = primary,
                     inactiveColor = inactiveColor,
                     modifier = Modifier.weight(1f),
-                    onClick = { onSelect(QuotaDestination.SETTINGS) },
                 )
             }
+
+            // 手势层：按住放大、跟手拖动滑动药丸、松手弹到最近页签；轻点切页
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(slotWidthPx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            dragging = true
+                            val baseSlotPos = posAnim.value
+                            scope.launch {
+                                pressAnim.animateTo(1f, spring(dampingRatio = 0.56f, stiffness = 440f, visibilityThreshold = 0.01f))
+                            }
+                            var totalDx = 0f
+                            var moved = false
+                            val slop = viewConfiguration.touchSlop
+                            var lastX = down.position.x
+
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!ch.pressed) break
+                                val dx = ch.position.x - lastX
+                                lastX = ch.position.x
+                                totalDx += dx
+                                if (!moved && abs(totalDx) > slop) moved = true
+                                if (moved) {
+                                    val raw = baseSlotPos + totalDx / slotWidthPx
+                                    val target = when {
+                                        raw < 0f -> raw * 0.35f
+                                        raw > 1f -> 1f + (raw - 1f) * 0.35f
+                                        else -> raw
+                                    }
+                                    scope.launch { posAnim.snapTo(target) }
+                                    ch.consume()
+                                }
+                            }
+
+                            dragging = false
+                            val targetSlot = if (moved) (if (posAnim.value >= 0.5f) 1 else 0) else (if (down.position.x < slotWidthPx) 0 else 1)
+                            scope.launch {
+                                pressAnim.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = 380f, visibilityThreshold = 0.01f))
+                            }
+                            scope.launch {
+                                posAnim.animateTo(
+                                    targetSlot.toFloat(),
+                                    spring(dampingRatio = 0.72f, stiffness = 420f, visibilityThreshold = 0.01f),
+                                )
+                            }
+                            val dest = if (targetSlot == 1) QuotaDestination.SETTINGS else QuotaDestination.HOME
+                            if (dest != selected) onSelect(dest)
+                        }
+                    },
+            )
         }
 
-        // 右下端独立加号圆钮：同样去掉高光和描边，只留磨砂和柔和阴影
+        // 右下端独立圆润加号圆钮
         Box(
             modifier = Modifier
                 .size(58.dp)
@@ -260,7 +417,7 @@ fun QuotaBottomDock(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Add,
+                    imageVector = RoundAddIcon,
                     contentDescription = "添加",
                     tint = primary,
                     modifier = Modifier.size(26.dp),
@@ -271,38 +428,22 @@ fun QuotaBottomDock(
 }
 
 @Composable
-private fun CoolapkTab(
+private fun RoundTabIcon(
     icon: ImageVector,
-    label: String,
     active: Boolean,
     activeColor: Color,
     inactiveColor: Color,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit,
 ) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = label,
+            contentDescription = null,
             tint = if (active) activeColor else inactiveColor,
-            modifier = Modifier.size(20.dp),
-        )
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (active) activeColor else inactiveColor,
+            modifier = Modifier.size(25.dp),
         )
     }
 }
@@ -343,7 +484,7 @@ fun QuotaSideDock(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 FilledTonalButton(onClick = { onSelect(QuotaDestination.HOME) }) { Text("额度", fontSize = 12.sp) }
-                FilledTonalButton(onClick = onAdd) { Icon(Icons.Filled.Add, "添加") }
+                FilledTonalButton(onClick = onAdd) { Icon(RoundAddIcon, "添加") }
                 FilledTonalButton(onClick = { onSelect(QuotaDestination.SETTINGS) }) { Text("设置", fontSize = 12.sp) }
             }
         }
