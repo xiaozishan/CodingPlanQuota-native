@@ -344,7 +344,8 @@ internal object AntigravityProvider {
         val fallbackBody = if (project.isBlank()) "{}" else JSONObject().put("project", project).toString()
         val fallback = Http.post(MODELS_URL, fallbackBody, quotaHeaders(accessToken))
         if (fallback.ok) fallbackRaw = fallback.body
-        val fallbackTiers = if (fallback.ok && fallback.json != null) parseAvailableModels(fallback.json) else emptyList()
+        val fallbackJson = fallback.json
+        val fallbackTiers = if (fallback.ok && fallbackJson != null) parseAvailableModels(fallbackJson) else emptyList()
         return if (fallbackTiers.isEmpty()) {
             QuotaResult(false, error = "未解析到 Antigravity 额度窗口", raw = raw())
         } else {
