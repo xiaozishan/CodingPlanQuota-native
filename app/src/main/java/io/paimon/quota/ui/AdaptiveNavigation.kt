@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -184,6 +185,8 @@ fun QuotaBottomDock(
     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     val scope = rememberCoroutineScope()
+    val currentSelected by rememberUpdatedState(selected)
+    val currentOnSelect by rememberUpdatedState(onSelect)
     val posAnim = remember { Animatable(if (selected == QuotaDestination.SETTINGS) 1f else 0f) }
     val pressAnim = remember { Animatable(0f) }
     var dragging by remember { mutableStateOf(false) }
@@ -322,6 +325,7 @@ fun QuotaBottomDock(
                             val down = awaitFirstDown(requireUnconsumed = false)
                             dragging = true
                             val baseSlotPos = posAnim.value
+                            var latestRaw = baseSlotPos
                             scope.launch {
                                 pressAnim.animateTo(1f, spring(dampingRatio = 0.56f, stiffness = 440f, visibilityThreshold = 0.01f))
                             }
@@ -329,40 +333,56 @@ fun QuotaBottomDock(
                             var moved = false
                             val slop = viewConfiguration.touchSlop
                             var lastX = down.position.x
+                            var cancelled = false
 
-                            while (true) {
-                                val ev = awaitPointerEvent()
-                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!ch.pressed) break
-                                val dx = ch.position.x - lastX
-                                lastX = ch.position.x
-                                totalDx += dx
-                                if (!moved && abs(totalDx) > slop) moved = true
-                                if (moved) {
-                                    val raw = baseSlotPos + totalDx / slotWidthPx
-                                    val target = when {
-                                        raw < 0f -> raw * 0.35f
-                                        raw > 1f -> 1f + (raw - 1f) * 0.35f
-                                        else -> raw
+                            try {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: run {
+                                        cancelled = true
+                                        break
                                     }
-                                    scope.launch { posAnim.snapTo(target) }
-                                    ch.consume()
+                                    if (!ch.pressed) break
+                                    val dx = ch.position.x - lastX
+                                    lastX = ch.position.x
+                                    totalDx += dx
+                                    if (!moved && abs(totalDx) > slop) moved = true
+                                    if (moved) {
+                                        val raw = baseSlotPos + totalDx / slotWidthPx
+                                        latestRaw = raw
+                                        val target = when {
+                                            raw < 0f -> raw * 0.35f
+                                            raw > 1f -> 1f + (raw - 1f) * 0.35f
+                                            else -> raw
+                                        }
+                                        scope.launch { posAnim.snapTo(target) }
+                                        ch.consume()
+                                    }
                                 }
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } finally {
+                                dragging = false
                             }
 
-                            dragging = false
-                            val targetSlot = if (moved) (if (posAnim.value >= 0.5f) 1 else 0) else (if (down.position.x < slotWidthPx) 0 else 1)
+                            val destSlot = when {
+                                cancelled -> (if (currentSelected == QuotaDestination.SETTINGS) 1 else 0)
+                                moved -> if (latestRaw >= 0.5f) 1 else 0
+                                else -> if (down.position.x < slotWidthPx) 0 else 1
+                            }
                             scope.launch {
                                 pressAnim.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = 380f, visibilityThreshold = 0.01f))
                             }
                             scope.launch {
                                 posAnim.animateTo(
-                                    targetSlot.toFloat(),
+                                    destSlot.toFloat(),
                                     spring(dampingRatio = 0.72f, stiffness = 420f, visibilityThreshold = 0.01f),
                                 )
                             }
-                            val dest = if (targetSlot == 1) QuotaDestination.SETTINGS else QuotaDestination.HOME
-                            if (dest != selected) onSelect(dest)
+                            val dest = if (destSlot == 1) QuotaDestination.SETTINGS else QuotaDestination.HOME
+                            if (!cancelled && dest != currentSelected) {
+                                currentOnSelect(dest)
+                            }
                         }
                     },
             )
