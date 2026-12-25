@@ -36,8 +36,11 @@ import io.paimon.quota.data.ProviderKind
 fun AddProviderPage(
     onDismiss: () -> Unit,
     onSelect: (ProviderKind) -> Unit,
+    handleBackInternally: Boolean = true,
 ) {
-    BackHandler(onBack = onDismiss)
+    if (handleBackInternally) {
+        BackHandler(onBack = onDismiss)
+    }
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.5f
 

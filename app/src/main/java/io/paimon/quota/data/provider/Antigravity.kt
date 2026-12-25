@@ -258,6 +258,7 @@ internal object AntigravityProvider {
 
         // 1) 摘要接口：按模型池返回 weekly / 5h（bucketId: 3p-weekly, 3p-5h, gemini-weekly, gemini-5h ...）
         val summaryPools = mutableMapOf<String, Pair<WindowQ?, WindowQ?>>()
+        val summaryLabels = mutableMapOf<String, String>()
         val summaryBody = if (project.isBlank()) "{}" else JSONObject().put("project", project).toString()
         for (url in QUOTA_SUMMARY_URLS) {
             val resp = runCatching { Http.post(url, summaryBody, quotaHeaders(accessToken)) }.getOrNull()
@@ -266,7 +267,7 @@ internal object AntigravityProvider {
             summaryRaw = if (summaryRaw.isNullOrBlank()) entry else summaryRaw + "\n\n" + entry
             if (resp.ok) {
                 resp.json?.let { jd ->
-                    val pools = parseSummaryPools(jd)
+                    val pools = parseSummaryPools(jd, summaryLabels)
                     for ((k, v) in pools) {
                         val prev = summaryPools[k]
                         val mergedWeekly = v.first ?: prev?.first
@@ -275,19 +276,35 @@ internal object AntigravityProvider {
                     }
                 }
             }
-            if (summaryPools.size >= 2) break
+            val coreComplete = summaryPools["claude"]?.let { it.first != null && it.second != null } == true &&
+                summaryPools["gemini"]?.let { it.first != null && it.second != null } == true
+            if (coreComplete) break
         }
 
-        // 2) retrieveUserQuota 接口：按模型桶返回 5h 窗口，用来给没有 5h 桶的池补齐
+        // 2) retrieveUserQuota 接口：按模型桶返回窗口，用来给 summary 缺失的池补齐 5h 或周额度
         var primaryFailed = false
         val sessionBuckets = mutableMapOf<String, WindowQ>()
+        val weeklyFallback = mutableMapOf<String, WindowQ>()
         val primary = runCatching { Http.post(QUOTA_URL, "{}", quotaHeaders(accessToken)) }.getOrNull()
         if (primary == null || !primary.ok) {
             primaryFailed = true
             if (primary != null) primaryRaw = primary.body
         } else {
             primaryRaw = primary.body
-            primary.json?.let { pj -> sessionBuckets.putAll(extractSessionBuckets(pj)) }
+            primary.json?.let { pj ->
+                sessionBuckets.putAll(extractSessionBuckets(pj))
+                weeklyFallback.putAll(extractWeeklyBuckets(pj))
+            }
+        }
+        for ((k, v) in weeklyFallback) {
+            val prev = summaryPools[k]
+            summaryPools[k] = (prev?.first ?: v) to prev?.second
+        }
+        for ((k, v) in sessionBuckets) {
+            if (summaryPools[k]?.second == null) {
+                val prev = summaryPools[k]
+                summaryPools[k] = prev?.first to (prev?.second ?: v)
+            }
         }
 
         val familyLabels = linkedMapOf(
@@ -305,7 +322,7 @@ internal object AntigravityProvider {
 
         val tiers = mutableListOf<Tier>()
         for (fam in orderedFamilies) {
-            val label = familyLabels[fam] ?: "Antigravity"
+            val label = familyLabels[fam] ?: summaryLabels[fam] ?: "Gemini 池"
             val weekly = summaryPools[fam]?.first
             val session = summaryPools[fam]?.second ?: sessionBuckets[fam]
             when {
@@ -368,65 +385,156 @@ internal object AntigravityProvider {
         return null
     }
 
-    private fun summaryFamily(bucketId: String, groupId: String, groupName: String): String? {
-        val bucket = bucketId.lowercase(Locale.US)
-        val group = groupId.lowercase(Locale.US)
-        val name = groupName.lowercase(Locale.US)
-        if (bucket.contains("argon") || group.contains("argon") || name.contains("argon")) return "argon"
-        val claude = bucket.startsWith("3p") || bucket.contains("3p-") || bucket.contains("claude") ||
-            bucket.contains("gpt") || group.contains("third-party") || group.contains("claude") ||
-            group.contains("gpt") || name.contains("claude") || name.contains("gpt")
-        if (claude) return "claude"
-        if (bucket.startsWith("gemini") || group.contains("gemini") || name.contains("gemini")) return "gemini"
-        return null
+    private fun summaryFamily(bucketId: String, groupId: String, groupName: String, extra: String = ""): String {
+        val b = bucketId.lowercase(Locale.US)
+        val all = "$b $groupId $groupName $extra".lowercase(Locale.US).replace('_', ' ').replace('-', ' ')
+        if (all.contains("argon") || Regex("""gemini\s*4""").containsMatchIn(all)) return "argon"
+        val isClaude = Regex("""(?<![a-z0-9])3p(?![a-z0-9])""").containsMatchIn(b) ||
+            b.contains("claude") || b.contains("gpt") || b.contains("third party") ||
+            all.contains("claude") || all.contains("gpt") || all.contains("third party") || all.contains("thirdparty")
+        if (isClaude) return "claude"
+        if (all.contains("gemini")) return "gemini"
+        // 未命中关键词时不直接丢弃整个桶（避免某个池整池消失），暂归 Gemini 主池并记录组名
+        return "gemini"
     }
 
     private fun windowKindOf(item: JSONObject): String {
+        val wRaw = item.opt("window")
+        val wStr = when (wRaw) {
+            is String -> wRaw
+            is JSONObject -> (toStr(wRaw.opt("type")) ?: toStr(wRaw.opt("name")) ?: wRaw.toString())
+            else -> toStr(wRaw).orEmpty()
+        }.trim().lowercase(Locale.US)
+
+        when (wStr) {
+            "5h", "session", "five_hour", "five-hour", "five hour", "fivehour", "hour_5" -> return "session"
+            "weekly", "week", "7d", "seven_day", "seven-day", "seven day" -> return "weekly"
+        }
+
         val raw = listOf(
-            toStr(item.opt("window")),
-            toStr(item.opt("bucketId")),
-            toStr(item.opt("bucket_id")),
-            toStr(item.opt("displayName")),
-            toStr(item.opt("display_name")),
-            toStr(item.opt("description")),
-        ).filterNotNull().joinToString(" ").lowercase(Locale.US)
+            wStr,
+            toStr(item.opt("bucketId")).orEmpty(),
+            toStr(item.opt("bucket_id")).orEmpty(),
+            toStr(item.opt("id")).orEmpty(),
+            toStr(item.opt("displayName")).orEmpty(),
+            toStr(item.opt("display_name")).orEmpty(),
+            toStr(item.opt("description")).orEmpty(),
+        ).joinToString(" ").lowercase(Locale.US).replace('_', ' ').replace('-', ' ')
+
+        val weeklyHit = raw.contains("week") ||
+            Regex("""(?<![a-z0-9])(7\s*d|7\s*days?|seven\s*days?)(?![a-z0-9])""").containsMatchIn(raw)
+        val sessionHit = raw.contains("5h") ||
+            Regex("""(?<![a-z0-9])5\s*h(?![a-z0-9])""").containsMatchIn(raw) ||
+            (raw.contains("five") && raw.contains("hour")) ||
+            raw.contains("session")
         return when {
-            raw.contains("week") || raw.contains("7d") || raw.contains("7 day") -> "weekly"
-            raw.contains("5h") || raw.contains("5 h") || raw.contains("five hour") -> "session"
+            weeklyHit && !sessionHit -> "weekly"
+            sessionHit && !weeklyHit -> "session"
             else -> "other"
         }
     }
 
-    private fun parseSummaryPools(body: JSONObject): Map<String, Pair<WindowQ?, WindowQ?>> {
+    private fun bucketArrays(group: JSONObject): JSONArray? {
+        for (key in listOf("buckets", "quotaBuckets", "quota_buckets")) {
+            group.optJSONArray(key)?.let { return it }
+        }
+        val hasQuota = group.has("remainingFraction") || group.has("remaining_fraction") ||
+            group.has("resetTime") || group.has("reset_time") || group.has("window") || group.has("remaining")
+        return if (hasQuota) JSONArray().put(group) else null
+    }
+
+    private fun resetValue(item: JSONObject): Any? {
+        val rem = item.optJSONObject("remaining")
+        val candidates = listOf(
+            item.opt("reset_time"),
+            item.opt("resetTime"),
+            rem?.opt("reset_time"),
+            rem?.opt("resetTime"),
+        )
+        return candidates.firstOrNull { it != null && it != JSONObject.NULL && toStr(it)?.isNotBlank() == true }
+    }
+
+    private fun summaryFraction(item: JSONObject): Double? {
+        remainingFraction(item)?.let { return it }
+        return item.optJSONObject("remaining")?.let { remainingFraction(it) }
+    }
+
+    private data class RawSummaryBucket(
+        val family: String,
+        val kind: String,
+        val fraction: Double,
+        val resetText: String?,
+        val resetMs: Long?,
+    )
+
+    private fun parseSummaryPools(body: JSONObject, labels: MutableMap<String, String> = mutableMapOf()): Map<String, Pair<WindowQ?, WindowQ?>> {
         val groups = summaryGroupArray(body) ?: return emptyMap()
-        val weeklyMap = mutableMapOf<String, WindowQ>()
-        val sessionMap = mutableMapOf<String, WindowQ>()
+        val raws = mutableListOf<RawSummaryBucket>()
+        val nowMs = System.currentTimeMillis()
         for (i in 0 until groups.length()) {
             val group = groups.optJSONObject(i) ?: continue
             val groupName = toStr(group.opt("displayName")) ?: toStr(group.opt("display_name")) ?: ""
+            val groupDesc = toStr(group.opt("description")) ?: ""
             val groupId = toStr(group.opt("id")) ?: toStr(group.opt("groupId"))
                 ?: toStr(group.opt("group_id")) ?: ""
-            val arr = group.optJSONArray("buckets") ?: continue
+            val arr = bucketArrays(group) ?: continue
             for (j in 0 until arr.length()) {
                 val item = arr.optJSONObject(j) ?: continue
+                if (item.optBoolean("disabled", false)) continue
                 val bucketId = toStr(item.opt("bucketId")) ?: toStr(item.opt("bucket_id"))
                     ?: toStr(item.opt("id")) ?: ""
-                val family = summaryFamily(bucketId, groupId, groupName) ?: continue
-                val kind = windowKindOf(item)
-                if (kind == "other") continue
-                val hasBucket = item.has("window") || item.has("resetTime") ||
-                    item.has("reset_time") || bucketId.isNotEmpty()
-                val fraction = remainingFraction(item) ?: if (hasBucket) 0.0 else continue
-                val resetMs = resetEpoch(item.opt("reset_time")) ?: resetEpoch(item.opt("resetTime"))
-                val resetText = resetText(item.opt("reset_time")) ?: resetText(item.opt("resetTime"))
-                val w = WindowQ(((1.0 - fraction) * 100.0).coerceIn(0.0, 100.0), resetText, resetMs)
-                if (kind == "weekly") {
-                    val prev = weeklyMap[family]
-                    if (prev == null || w.usedPct > prev.usedPct) weeklyMap[family] = w
-                } else {
-                    val prev = sessionMap[family]
-                    if (prev == null || w.usedPct > prev.usedPct) sessionMap[family] = w
+                val bModel = toStr(item.opt("modelId")) ?: toStr(item.opt("model_id")) ?: toStr(item.opt("model")) ?: ""
+                val bDisplay = toStr(item.opt("displayName")) ?: toStr(item.opt("display_name")) ?: ""
+                val bDesc = toStr(item.opt("description")) ?: ""
+                val family = summaryFamily(bucketId, groupId, groupName, "$bDisplay $bDesc $bModel $groupDesc")
+                if (groupName.isNotBlank() && groupName.contains("gemini", ignoreCase = true).not() &&
+                    !groupName.contains("claude", true) && !groupName.contains("gpt", true)
+                ) {
+                    labels[family] = groupName
                 }
+                val kind = windowKindOf(item)
+                val resetMs = resetValue(item)?.let { resetEpoch(it) }
+                val resetStr = resetValue(item)?.let { resetText(it) }
+                val frac = summaryFraction(item)
+                if (frac == null && kind == "other" && resetMs == null && bucketId.isBlank()) continue
+                raws.add(RawSummaryBucket(family, kind, frac ?: 0.0, resetStr, resetMs))
+            }
+        }
+
+        // 二次判定：window 未识别的桶，结合同池已知重置时间与剩余小时数区分周/5h
+        val knownSessionReset = mutableMapOf<String, Long>()
+        val knownWeeklyReset = mutableMapOf<String, Long>()
+        for (r in raws) {
+            if (r.kind == "session" && r.resetMs != null) {
+                knownSessionReset[r.family] = minOf(knownSessionReset[r.family] ?: Long.MAX_VALUE, r.resetMs)
+            }
+            if (r.kind == "weekly" && r.resetMs != null) {
+                knownWeeklyReset[r.family] = maxOf(knownWeeklyReset[r.family] ?: 0L, r.resetMs)
+            }
+        }
+        val resolved = raws.map { r ->
+            if (r.kind != "other") return@map r
+            val km = r.resetMs
+            val resolvedKind = when {
+                km == null -> "weekly"
+                knownSessionReset[r.family]?.let { km > it + 30 * 60_000L } == true -> "weekly"
+                knownWeeklyReset[r.family]?.let { km < it - 30 * 60_000L } == true -> "session"
+                km - nowMs <= 8 * 3600_000L -> "session"
+                else -> "weekly"
+            }
+            r.copy(kind = resolvedKind)
+        }
+
+        val weeklyMap = mutableMapOf<String, WindowQ>()
+        val sessionMap = mutableMapOf<String, WindowQ>()
+        for (r in resolved) {
+            val w = WindowQ(((1.0 - r.fraction) * 100.0).coerceIn(0.0, 100.0), r.resetText, r.resetMs)
+            if (r.kind == "weekly") {
+                val prev = weeklyMap[r.family]
+                if (prev == null || w.usedPct > prev.usedPct) weeklyMap[r.family] = w
+            } else {
+                val prev = sessionMap[r.family]
+                if (prev == null || w.usedPct > prev.usedPct) sessionMap[r.family] = w
             }
         }
         val out = mutableMapOf<String, Pair<WindowQ?, WindowQ?>>()
@@ -434,26 +542,57 @@ internal object AntigravityProvider {
         return out
     }
 
+    private fun poolKeyForModel(model: String): String? = when {
+        "argon" in model -> "argon"
+        "claude" in model || "gpt" in model || "3p" in model -> "claude"
+        "gemini" in model -> "gemini"
+        else -> null
+    }
+
     private fun extractSessionBuckets(body: JSONObject): Map<String, WindowQ> {
         val out = mutableMapOf<String, WindowQ>()
         val buckets = body.optJSONArray("buckets") ?: return out
+        val nowMs = System.currentTimeMillis()
         for (i in 0 until buckets.length()) {
             val item = buckets.optJSONObject(i) ?: continue
             val model = (toStr(item.opt("modelId")) ?: toStr(item.opt("model_id"))
                 ?: toStr(item.opt("model")) ?: "").lowercase(Locale.US)
-            val fam = when {
-                "argon" in model -> "argon"
-                "claude" in model || "gpt" in model -> "claude"
-                "gemini" in model -> "gemini"
-                else -> continue
-            }
-            val frac = remainingFraction(item) ?: continue
-            val resetMs = resetEpoch(item.opt("reset_time")) ?: resetEpoch(item.opt("resetTime"))
-            val resetText = resetText(item.opt("reset_time")) ?: resetText(item.opt("resetTime"))
+            val fam = poolKeyForModel(model) ?: continue
+            val frac = summaryFraction(item) ?: continue
+            val resetMs = resetValue(item)?.let { resetEpoch(it) }
+            val resetText = resetValue(item)?.let { resetText(it) }
+            val kind = windowKindOf(item)
+            if (kind == "weekly") continue
+            if (kind == "other" && resetMs != null && resetMs - nowMs > 8 * 3600_000L) continue
             val used = ((1.0 - frac) * 100.0).coerceIn(0.0, 100.0)
             val prev = out[fam]
             if (prev == null || used > prev.usedPct) {
                 out[fam] = WindowQ(used, if (used > 0.0001) resetText else null, resetMs)
+            }
+        }
+        return out
+    }
+
+    private fun extractWeeklyBuckets(body: JSONObject): Map<String, WindowQ> {
+        val out = mutableMapOf<String, WindowQ>()
+        val buckets = body.optJSONArray("buckets") ?: return out
+        val nowMs = System.currentTimeMillis()
+        for (i in 0 until buckets.length()) {
+            val item = buckets.optJSONObject(i) ?: continue
+            val model = (toStr(item.opt("modelId")) ?: toStr(item.opt("model_id"))
+                ?: toStr(item.opt("model")) ?: "").lowercase(Locale.US)
+            val fam = poolKeyForModel(model) ?: continue
+            val kind = windowKindOf(item)
+            val resetMs = resetValue(item)?.let { resetEpoch(it) }
+            val isWeekly = kind == "weekly" ||
+                (kind == "other" && resetMs != null && resetMs - nowMs > 8 * 3600_000L && resetMs - nowMs < 20 * 86_400_000L)
+            if (!isWeekly) continue
+            val frac = summaryFraction(item) ?: 0.0
+            val resetStr = resetValue(item)?.let { resetText(it) }
+            val used = ((1.0 - frac) * 100.0).coerceIn(0.0, 100.0)
+            val prev = out[fam]
+            if (prev == null || used > prev.usedPct) {
+                out[fam] = WindowQ(used, resetStr, resetMs)
             }
         }
         return out

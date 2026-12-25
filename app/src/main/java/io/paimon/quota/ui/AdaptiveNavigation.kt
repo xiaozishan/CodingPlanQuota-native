@@ -85,7 +85,7 @@ fun QuotaBottomDock(
     val barShape = RoundedCornerShape(31.dp)
     val bubbleShape = RoundedCornerShape(26.dp)
 
-    // 槽位：0=额度（左），1=设置（右）；整个 dock 横向收窄，纵轴尺寸保持原样
+    // 槽位：0=额度（左），1=设置（右）；横向宽 196dp，纵轴高度 62dp 不变
     val posAnim = remember { Animatable(if (selected == QuotaDestination.SETTINGS) 1f else 0f) }
     LaunchedEffect(selected) {
         val target = if (selected == QuotaDestination.SETTINGS) 1f else 0f
@@ -95,15 +95,15 @@ fun QuotaBottomDock(
         )
     }
 
+    // 胶囊在左下端、加号在右下端分列；底部间距缩小让 dock 再靠下一点
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp, top = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = 5.dp, top = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        // 横向收窄的主胶囊：宽度 196dp，高度仍为 62dp，选中泡随槽位同比缩小
         BoxWithConstraints(
             modifier = Modifier
                 .width(196.dp)
@@ -113,10 +113,10 @@ fun QuotaBottomDock(
                     shape = { barShape },
                     effects = {
                         vibrancy()
-                        blur(7f.dp.toPx())
+                        blur(16f.dp.toPx())
                         lens(
                             refractionHeight = 12f.dp.toPx(),
-                            refractionAmount = 22f.dp.toPx(),
+                            refractionAmount = 20f.dp.toPx(),
                             depthEffect = true,
                             chromaticAberration = true,
                         )
@@ -132,8 +132,8 @@ fun QuotaBottomDock(
                     },
                     onDrawSurface = {
                         drawRect(
-                            if (isLight) Color.White.copy(alpha = 0.44f)
-                            else Color(0xFF1C1E26).copy(alpha = 0.46f)
+                            if (isLight) Color.White.copy(alpha = 0.28f)
+                            else Color(0xFF1C1E26).copy(alpha = 0.32f)
                         )
                     },
                 )
@@ -159,6 +159,7 @@ fun QuotaBottomDock(
                         shape = { bubbleShape },
                         effects = {
                             vibrancy()
+                            blur(6f.dp.toPx())
                             lens(
                                 refractionHeight = 7f.dp.toPx(),
                                 refractionAmount = 14f.dp.toPx(),
@@ -175,13 +176,10 @@ fun QuotaBottomDock(
                                 alpha = 1f,
                             )
                         },
-                        innerShadow = {
-                            InnerShadow(radius = 5.dp, alpha = 0.5f)
-                        },
                         onDrawSurface = {
                             drawRect(
-                                if (isLight) Color.White.copy(alpha = 0.62f)
-                                else Color.White.copy(alpha = 0.16f)
+                                if (isLight) Color.White.copy(alpha = 0.46f)
+                                else Color.White.copy(alpha = 0.14f)
                             )
                         },
                     ),
@@ -213,9 +211,7 @@ fun QuotaBottomDock(
             }
         }
 
-        Spacer(Modifier.width(10.dp))
-
-        // 右侧旁边的独立液态玻璃加号圆钮
+        // 右下端独立加号圆钮：同样加模糊磨砂
         Box(
             modifier = Modifier
                 .size(58.dp)
@@ -227,7 +223,7 @@ fun QuotaBottomDock(
                     shape = { CircleShape },
                     effects = {
                         vibrancy()
-                        blur(7f.dp.toPx())
+                        blur(16f.dp.toPx())
                         lens(
                             refractionHeight = 10f.dp.toPx(),
                             refractionAmount = 20f.dp.toPx(),
@@ -246,8 +242,8 @@ fun QuotaBottomDock(
                     },
                     onDrawSurface = {
                         drawRect(
-                            if (isLight) Color.White.copy(alpha = 0.48f)
-                            else Color(0xFF1C1E26).copy(alpha = 0.48f)
+                            if (isLight) Color.White.copy(alpha = 0.32f)
+                            else Color(0xFF1C1E26).copy(alpha = 0.34f)
                         )
                     },
                 )
