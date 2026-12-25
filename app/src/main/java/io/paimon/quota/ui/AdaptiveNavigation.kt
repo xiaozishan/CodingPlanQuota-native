@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
@@ -77,9 +78,10 @@ fun QuotaBottomDock(
     val primary = MaterialTheme.colorScheme.primary
     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
     val barShape = RoundedCornerShape(32.dp)
-    val bubbleShape = RoundedCornerShape(26.dp)
+    // 黄金比例小泡：44dp 高 × 71dp 宽（≈ φ 1.618），不拉满槽位，呈圆润长方形
+    val bubbleShape = RoundedCornerShape(16.dp)
 
-    // 主胶囊只有 2 个槽位：0=额度（左），1=设置（右）；加号放到胶囊旁边的独立圆钮，不占中间槽位
+    // 主胶囊槽位：0=额度（左），1=设置（右）
     val posAnim = remember { Animatable(if (selected == QuotaDestination.SETTINGS) 1f else 0f) }
     LaunchedEffect(selected) {
         val target = if (selected == QuotaDestination.SETTINGS) 1f else 0f
@@ -93,11 +95,11 @@ fun QuotaBottomDock(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 6.dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // 左侧液态玻璃主胶囊（仅「额度」「设置」两个页签）
+        // 主胶囊：明确 color 内嵌透明度的投影（不再被二次相乘变 1%）+ 细描边
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
@@ -107,57 +109,94 @@ fun QuotaBottomDock(
                     shape = { barShape },
                     effects = {
                         vibrancy()
-                        blur(5f.dp.toPx())
+                        blur(7f.dp.toPx())
                         lens(
                             refractionHeight = 12f.dp.toPx(),
-                            refractionAmount = 24f.dp.toPx(),
+                            refractionAmount = 22f.dp.toPx(),
                             depthEffect = true,
                             chromaticAberration = true,
                         )
                     },
                     highlight = { Highlight.Default },
-                    shadow = { Shadow(radius = 10.dp, alpha = if (isLight) 0.10f else 0.22f) },
-                    onDrawSurface = {
-                        drawRect(
-                            if (isLight) Color.White.copy(alpha = 0.24f)
-                            else Color(0xFF16181F).copy(alpha = 0.30f)
+                    shadow = {
+                        Shadow(
+                            radius = 20.dp,
+                            offset = DpOffset(0.dp, 6.dp),
+                            color = Color.Black.copy(alpha = if (isLight) 0.22f else 0.42f),
+                            alpha = 1f,
                         )
                     },
+                    onDrawSurface = {
+                        drawRect(
+                            if (isLight) Color.White.copy(alpha = 0.46f)
+                            else Color(0xFF1C1E26).copy(alpha = 0.46f)
+                        )
+                    },
+                )
+                .border(
+                    1.dp,
+                    if (isLight) Color.Black.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.15f),
+                    barShape,
                 ),
         ) {
             val density = LocalDensity.current
             val slotWidthPx = constraints.maxWidth / 2f
 
+            // 移动外框负责跨槽位移，内部水滴泡居中固定黄金尺寸
             Box(
                 modifier = Modifier
                     .offset { IntOffset((posAnim.value * slotWidthPx).roundToInt(), 0) }
                     .width(with(density) { slotWidthPx.toDp() })
-                    .padding(horizontal = 5.dp)
-                    .height(62.dp)
-                    .padding(vertical = 5.dp)
-                    .height(52.dp)
-                    .drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { bubbleShape },
-                        effects = {
-                            vibrancy()
-                            lens(
-                                refractionHeight = 7f.dp.toPx(),
-                                refractionAmount = 14f.dp.toPx(),
-                                depthEffect = true,
-                                chromaticAberration = true,
-                            )
-                        },
-                        highlight = { Highlight.Default },
-                        innerShadow = { InnerShadow(radius = 6.dp, alpha = 0.12f) },
-                        onDrawSurface = {
-                            drawRect(
-                                if (isLight) Color.White.copy(alpha = 0.30f)
-                                else Color.White.copy(alpha = 0.10f)
-                            )
-                        },
-                    ),
-            )
+                    .fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(71.dp)
+                        .height(44.dp)
+                        .drawBackdrop(
+                            backdrop = backdrop,
+                            shape = { bubbleShape },
+                            effects = {
+                                vibrancy()
+                                lens(
+                                    refractionHeight = 8f.dp.toPx(),
+                                    refractionAmount = 16f.dp.toPx(),
+                                    depthEffect = true,
+                                    chromaticAberration = true,
+                                )
+                            },
+                            highlight = { Highlight.Default },
+                            shadow = {
+                                Shadow(
+                                    radius = 12.dp,
+                                    offset = DpOffset(0.dp, 3.dp),
+                                    color = Color.Black.copy(alpha = if (isLight) 0.20f else 0.36f),
+                                    alpha = 1f,
+                                )
+                            },
+                            innerShadow = {
+                                InnerShadow(
+                                    radius = 5.dp,
+                                    offset = DpOffset(0.dp, 2.dp),
+                                    color = Color.Black.copy(alpha = 0.14f),
+                                    alpha = 1f,
+                                )
+                            },
+                            onDrawSurface = {
+                                drawRect(
+                                    if (isLight) Color.White.copy(alpha = 0.72f)
+                                    else Color.White.copy(alpha = 0.20f)
+                                )
+                            },
+                        )
+                        .border(
+                            1.dp,
+                            if (isLight) Color.Black.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.18f),
+                            bubbleShape,
+                        ),
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -185,7 +224,7 @@ fun QuotaBottomDock(
             }
         }
 
-        // 旁边的独立液态玻璃加号圆钮（真 lens 折射，与主胶囊同高视觉分量）
+        // 右侧独立液态玻璃加号圆钮：同样补齐明显外阴影与细描边
         Box(
             modifier = Modifier
                 .size(58.dp)
@@ -194,22 +233,34 @@ fun QuotaBottomDock(
                     shape = { CircleShape },
                     effects = {
                         vibrancy()
-                        blur(5f.dp.toPx())
+                        blur(7f.dp.toPx())
                         lens(
                             refractionHeight = 10f.dp.toPx(),
-                            refractionAmount = 22f.dp.toPx(),
+                            refractionAmount = 20f.dp.toPx(),
                             depthEffect = true,
                             chromaticAberration = true,
                         )
                     },
                     highlight = { Highlight.Default },
-                    shadow = { Shadow(radius = 10.dp, alpha = if (isLight) 0.10f else 0.22f) },
-                    onDrawSurface = {
-                        drawRect(
-                            if (isLight) Color.White.copy(alpha = 0.28f)
-                            else Color(0xFF16181F).copy(alpha = 0.32f)
+                    shadow = {
+                        Shadow(
+                            radius = 20.dp,
+                            offset = DpOffset(0.dp, 6.dp),
+                            color = Color.Black.copy(alpha = if (isLight) 0.22f else 0.42f),
+                            alpha = 1f,
                         )
                     },
+                    onDrawSurface = {
+                        drawRect(
+                            if (isLight) Color.White.copy(alpha = 0.50f)
+                            else Color(0xFF1C1E26).copy(alpha = 0.48f)
+                        )
+                    },
+                )
+                .border(
+                    1.dp,
+                    if (isLight) Color.Black.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.15f),
+                    CircleShape,
                 ),
             contentAlignment = Alignment.Center,
         ) {

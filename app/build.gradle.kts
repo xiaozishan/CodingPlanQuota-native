@@ -12,8 +12,8 @@ android {
         applicationId = "io.paimon.quota"
         minSdk = 26
         targetSdk = 36
-        versionCode = 64
-        versionName = "0.8.9"
+        versionCode = 65
+        versionName = "0.8.10"
     }
 
     signingConfigs {
