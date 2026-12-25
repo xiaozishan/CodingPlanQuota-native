@@ -117,22 +117,43 @@ fun AccountTierGaugeGrid(
 
 @Composable
 private fun TierGauge(tier: Tier, modifier: Modifier = Modifier) {
+    val inner = tier.innerUsedPct?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         ArcGauge(
             usedPct = tier.usedPct,
             kind = GaugeKind.USAGE,
+            innerUsedPct = inner,
             modifier = Modifier.size(112.dp),
         ) {
-            Text(
-                text = tier.valueText ?: "${tier.usedPct.coerceIn(0.0, 100.0).roundToInt()}%",
-                modifier = Modifier.padding(horizontal = 22.dp),
-                fontSize = if (tier.valueText == null) 18.sp else 12.sp,
-                lineHeight = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (inner != null) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "${tier.usedPct.coerceIn(0.0, 100.0).roundToInt()}%",
+                        fontSize = 15.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "${inner.roundToInt()}%",
+                        fontSize = 12.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Text(
+                    text = tier.valueText ?: "${tier.usedPct.coerceIn(0.0, 100.0).roundToInt()}%",
+                    modifier = Modifier.padding(horizontal = 22.dp),
+                    fontSize = if (tier.valueText == null) 18.sp else 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Spacer(Modifier.height(2.dp))
         Text(
@@ -143,15 +164,39 @@ private fun TierGauge(tier: Tier, modifier: Modifier = Modifier) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (inner != null) {
+            val outerTag = tier.outerLabel?.takeIf { it.isNotBlank() } ?: "外"
+            val innerTag = tier.innerLabel?.takeIf { it.isNotBlank() } ?: "内"
+            Text(
+                text = "外${outerTag}·内${innerTag}",
+                fontSize = 10.sp,
+                lineHeight = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (!tier.resetAt.isNullOrBlank()) {
             Spacer(Modifier.height(2.dp))
             Text(
-                "重置 ${tier.resetAt}",
+                text = (if (inner != null) "外重置 " else "重置 ") + tier.resetAt,
                 fontSize = 11.sp,
                 lineHeight = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (inner != null && !tier.innerResetAt.isNullOrBlank()) {
+            Text(
+                text = "内重置 ${tier.innerResetAt}",
+                fontSize = 10.sp,
+                lineHeight = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -261,15 +306,19 @@ private fun ArcGauge(
     usedPct: Double,
     kind: GaugeKind,
     modifier: Modifier = Modifier,
+    innerUsedPct: Double? = null,
     centerContent: @Composable BoxScope.() -> Unit,
 ) {
     val percent = usedPct.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0) ?: 0.0
+    val innerPercent = innerUsedPct?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val progressColor = gaugeColorAt(kind, percent)
+    val innerProgressColor = innerPercent?.let { gaugeColorAt(kind, it) }
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            val strokeWidth = 10.dp.toPx()
+            val strokeWidth = 9.dp.toPx()
+            val innerStrokeWidth = 7.dp.toPx()
             val inset = strokeWidth / 2f + 2.dp.toPx()
             val diameter = (minOf(size.width, size.height) - inset * 2).coerceAtLeast(0f)
             val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
@@ -285,7 +334,6 @@ private fun ArcGauge(
                 size = arcSize,
                 style = stroke,
             )
-            // 小角度只显示轨迹，避免短弧在起点形成方块状色斑；中心仍显示真实数值。
             if (percent >= 3.0 && diameter > 0f) {
                 drawArc(
                     color = progressColor,
@@ -296,6 +344,36 @@ private fun ArcGauge(
                     size = arcSize,
                     style = stroke,
                 )
+            }
+
+            if (innerPercent != null && innerProgressColor != null) {
+                val innerDiameter = (diameter - 26.dp.toPx()).coerceAtLeast(0f)
+                val innerTopLeft = Offset(
+                    (size.width - innerDiameter) / 2f,
+                    (size.height - innerDiameter) / 2f,
+                )
+                val innerSize = Size(innerDiameter, innerDiameter)
+                val innerStroke = Stroke(width = innerStrokeWidth, cap = StrokeCap.Round)
+                drawArc(
+                    color = trackColor,
+                    startAngle = GAUGE_START_ANGLE,
+                    sweepAngle = GAUGE_SWEEP_ANGLE,
+                    useCenter = false,
+                    topLeft = innerTopLeft,
+                    size = innerSize,
+                    style = innerStroke,
+                )
+                if (innerPercent >= 3.0 && innerDiameter > 0f) {
+                    drawArc(
+                        color = innerProgressColor,
+                        startAngle = GAUGE_START_ANGLE,
+                        sweepAngle = GAUGE_SWEEP_ANGLE * (innerPercent / 100.0).toFloat(),
+                        useCenter = false,
+                        topLeft = innerTopLeft,
+                        size = innerSize,
+                        style = innerStroke,
+                    )
+                }
             }
         }
         centerContent()

@@ -159,6 +159,11 @@ internal object QuotaResultCache {
                                     .takeIf { it.isFinite() } ?: 0.0,
                                 resetAt = tier.optionalString("resetAt"),
                                 valueText = tier.optionalString("valueText"),
+                                innerUsedPct = tier.optDouble("innerUsedPct", Double.NaN)
+                                    .takeIf { it.isFinite() },
+                                innerLabel = tier.optionalString("innerLabel"),
+                                innerResetAt = tier.optionalString("innerResetAt"),
+                                outerLabel = tier.optionalString("outerLabel"),
                             )
                         }
                     }.orEmpty()
@@ -190,6 +195,10 @@ internal object QuotaResultCache {
                         .put("usedPct", tier.usedPct.takeIf { it.isFinite() } ?: 0.0)
                         .put("resetAt", tier.resetAt)
                         .put("valueText", tier.valueText)
+                        .put("innerUsedPct", tier.innerUsedPct?.takeIf { it.isFinite() })
+                        .put("innerLabel", tier.innerLabel)
+                        .put("innerResetAt", tier.innerResetAt)
+                        .put("outerLabel", tier.outerLabel)
                 )
             }
             val item = JSONObject()

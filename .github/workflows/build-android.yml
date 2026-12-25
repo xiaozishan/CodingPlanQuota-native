@@ -24,14 +24,7 @@ jobs:
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
           SDKM=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)
-          if [ -z "$SDKM" ]; then
-            mkdir -p "$ANDROID_HOME/cmdline-tools"
-            curl -sSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
-            unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
-            mv /tmp/cmdtools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
-            SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          fi
-          echo "Using sdkmanager: $SDKM"
+          echo "SDKM=$SDKM"
           yes | "$SDKM" --licenses > /dev/null 2>&1 || true
           "$SDKM" "platforms;android-36" "build-tools;35.0.0" "platform-tools"
 
@@ -47,18 +40,19 @@ jobs:
 
       - name: Build release APK
         run: |
-          gradle :app:assembleRelease --no-daemon --stacktrace
+          gradle :app:assembleRelease --no-daemon --console=plain 2>&1 | tee /tmp/gradle_build.log
+          exit ${PIPESTATUS[0]}
 
       - name: Package APK and checksum
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk out/QuotaGauge_v0.8.4.apk
+          cp app/build/outputs/apk/release/app-release.apk out/QuotaGauge_v0.8.5.apk
           cd out
-          sha256sum QuotaGauge_v0.8.4.apk > QuotaGauge_v0.8.4.apk.sha256
+          sha256sum QuotaGauge_v0.8.5.apk > QuotaGauge_v0.8.5.apk.sha256
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: QuotaGauge-android-0.8.4
+          name: QuotaGauge-android-0.8.5
           path: out/
           if-no-files-found: error

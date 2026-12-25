@@ -186,52 +186,61 @@ object QuotaApi {
         val body = r.json ?: return QuotaResult(false, error = "返回不是 JSON")
         val tiers = mutableListOf<Tier>()
 
-        // 新版 Kimi 已取消周额度，改为月额度：优先读 usages（limit_5h / limit_month_code / limit_month_total）
         val usages = body.optJSONObject("usages")
-        val hasMonth = usages != null &&
-            (usages.optJSONObject("limit_month_code") != null || usages.optJSONObject("limit_month_total") != null)
+        val mTotalObj = usages?.optJSONObject("limit_month_total")
+        val mCodeObj = usages?.optJSONObject("limit_month_code")
 
-        fun addRatioWindow(win: JSONObject, label: String) {
+        fun ratioPct(win: JSONObject): Double {
             val ratio = toDouble(win.opt("used_ratio"))
-            val pct = if (ratio != null) {
+            return if (ratio != null) {
                 (if (ratio <= 1.0) ratio * 100.0 else ratio).coerceIn(0.0, 100.0)
             } else {
                 val limit = toDouble(win.opt("limit")) ?: 1.0
                 val remain = toDouble(win.opt("remaining")) ?: 0.0
                 usedPct(limit - remain, limit)
             }
-            val reset = win.opt("reset_time") ?: win.opt("resetTime")
-            tiers.add(Tier(label, pct, resetText(reset)))
         }
 
+        fun resetOf(win: JSONObject): String? =
+            resetText(win.opt("reset_time") ?: win.opt("resetTime"))
+
+        // 1) 5 小时窗口（单环）
         val limit5h = usages?.optJSONObject("limit_5h")
         if (limit5h != null) {
-            addRatioWindow(limit5h, "5 小时")
+            tiers.add(Tier("5 小时", ratioPct(limit5h), resetOf(limit5h)))
         } else {
             body.optJSONArray("limits")?.let { limits ->
                 for (i in 0 until limits.length()) {
                     val detail = limits.optJSONObject(i)?.optJSONObject("detail") ?: continue
                     val limit = toDouble(detail.opt("limit")) ?: 1.0
                     val remain = toDouble(detail.opt("remaining")) ?: 0.0
-                    tiers.add(
-                        Tier(
-                            "5 小时",
-                            usedPct(limit - remain, limit),
-                            resetText(detail.opt("resetTime")),
-                        )
-                    )
+                    tiers.add(Tier("5 小时", usedPct(limit - remain, limit), resetText(detail.opt("resetTime"))))
                 }
             }
         }
 
-        if (hasMonth && usages != null) {
-            usages.optJSONObject("limit_month_code")?.let { addRatioWindow(it, "本月代码") }
-            usages.optJSONObject("limit_month_total")?.let { addRatioWindow(it, "本月总额") }
+        // 2) 两个月额度（月总额 = 外环，月代码 = 内环）合成内外双环
+        if (mTotalObj != null && mCodeObj != null) {
+            tiers.add(
+                Tier(
+                    label = "月度额度",
+                    usedPct = ratioPct(mTotalObj),
+                    resetAt = resetOf(mTotalObj),
+                    innerUsedPct = ratioPct(mCodeObj),
+                    innerLabel = "代码",
+                    innerResetAt = resetOf(mCodeObj),
+                    outerLabel = "总额",
+                )
+            )
+        } else if (mTotalObj != null) {
+            tiers.add(Tier("本月总额", ratioPct(mTotalObj), resetOf(mTotalObj)))
+        } else if (mCodeObj != null) {
+            tiers.add(Tier("本月代码", ratioPct(mCodeObj), resetOf(mCodeObj)))
         } else {
             body.optJSONObject("usage")?.let { usage ->
                 val limit = toDouble(usage.opt("limit")) ?: 1.0
                 val remain = toDouble(usage.opt("remaining")) ?: 0.0
-                tiers.add(Tier("本周", usedPct(limit - remain, limit), resetText(usage.opt("resetTime"))))
+                tiers.add(Tier("本月", usedPct(limit - remain, limit), resetText(usage.opt("resetTime"))))
             }
         }
 

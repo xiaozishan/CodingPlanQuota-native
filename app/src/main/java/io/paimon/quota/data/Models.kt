@@ -55,6 +55,13 @@ data class Tier(
     val resetAt: String? = null,
     /** 次数额度或「未展示」等不能直接换算成百分比时的显示文本。 */
     val valueText: String? = null,
+    /** 内环已用百分比（0..100）；非空时绘制内外双环。 */
+    val innerUsedPct: Double? = null,
+    /** 内环简称（如 5h / 代码）。 */
+    val innerLabel: String? = null,
+    val innerResetAt: String? = null,
+    /** 外环简称（如 周 / 总额）。 */
+    val outerLabel: String? = null,
 )
 
 /** 一次查询结果 */
