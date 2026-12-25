@@ -79,26 +79,28 @@ fun QuotaBottomDock(
     val barShape = RoundedCornerShape(32.dp)
     val bubbleShape = RoundedCornerShape(26.dp)
 
-    // 选中泡中心槽位：0=额度（左），2=设置（右），中间跳过 1（+ 按钮），切换时跨弹跳过
-    val posAnim = remember { Animatable(if (selected == QuotaDestination.SETTINGS) 2f else 0f) }
+    // 主胶囊只有 2 个槽位：0=额度（左），1=设置（右）；加号放到胶囊旁边的独立圆钮，不占中间槽位
+    val posAnim = remember { Animatable(if (selected == QuotaDestination.SETTINGS) 1f else 0f) }
     LaunchedEffect(selected) {
-        val target = if (selected == QuotaDestination.SETTINGS) 2f else 0f
+        val target = if (selected == QuotaDestination.SETTINGS) 1f else 0f
         posAnim.animateTo(
             target,
             animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f, visibilityThreshold = 0.01f),
         )
     }
 
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 6.dp),
-        contentAlignment = Alignment.Center,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // 左侧液态玻璃主胶囊（仅「额度」「设置」两个页签）
         BoxWithConstraints(
             modifier = Modifier
-                .fillMaxWidth()
+                .weight(1f)
                 .height(62.dp)
                 .drawBackdrop(
                     backdrop = backdrop,
@@ -124,9 +126,8 @@ fun QuotaBottomDock(
                 ),
         ) {
             val density = LocalDensity.current
-            val slotWidthPx = constraints.maxWidth / 3f
+            val slotWidthPx = constraints.maxWidth / 2f
 
-            // 常态折射液态玻璃水滴泡（不再依赖按压 progress 才折射）
             Box(
                 modifier = Modifier
                     .offset { IntOffset((posAnim.value * slotWidthPx).roundToInt(), 0) }
@@ -172,35 +173,6 @@ fun QuotaBottomDock(
                     modifier = Modifier.weight(1f),
                     onClick = { onSelect(QuotaDestination.HOME) },
                 )
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(if (isLight) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f))
-                            .border(
-                                1.dp,
-                                Color.White.copy(alpha = if (isLight) 0.65f else 0.22f),
-                                CircleShape,
-                            )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onAdd,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = "添加",
-                            tint = primary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
                 CoolapkTab(
                     icon = Icons.Filled.Settings,
                     label = "设置",
@@ -209,6 +181,53 @@ fun QuotaBottomDock(
                     inactiveColor = inactiveColor,
                     modifier = Modifier.weight(1f),
                     onClick = { onSelect(QuotaDestination.SETTINGS) },
+                )
+            }
+        }
+
+        // 旁边的独立液态玻璃加号圆钮（真 lens 折射，与主胶囊同高视觉分量）
+        Box(
+            modifier = Modifier
+                .size(58.dp)
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { CircleShape },
+                    effects = {
+                        vibrancy()
+                        blur(5f.dp.toPx())
+                        lens(
+                            refractionHeight = 10f.dp.toPx(),
+                            refractionAmount = 22f.dp.toPx(),
+                            depthEffect = true,
+                            chromaticAberration = true,
+                        )
+                    },
+                    highlight = { Highlight.Default },
+                    shadow = { Shadow(radius = 10.dp, alpha = if (isLight) 0.10f else 0.22f) },
+                    onDrawSurface = {
+                        drawRect(
+                            if (isLight) Color.White.copy(alpha = 0.28f)
+                            else Color(0xFF16181F).copy(alpha = 0.32f)
+                        )
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = onAdd,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = "添加",
+                    tint = primary,
+                    modifier = Modifier.size(26.dp),
                 )
             }
         }
