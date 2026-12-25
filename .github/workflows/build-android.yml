@@ -60,14 +60,14 @@ jobs:
       - name: Package APK and checksum
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk out/QuotaGauge_v0.8.9.apk
+          cp app/build/outputs/apk/release/app-release.apk out/QuotaGauge_v0.8.10.apk
           cd out
-          sha256sum QuotaGauge_v0.8.9.apk > QuotaGauge_v0.8.9.apk.sha256
+          sha256sum QuotaGauge_v0.8.10.apk > QuotaGauge_v0.8.10.apk.sha256
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: QuotaGauge-android-0.8.9
+          name: QuotaGauge-android-0.8.10
           path: out/
           if-no-files-found: error
 
