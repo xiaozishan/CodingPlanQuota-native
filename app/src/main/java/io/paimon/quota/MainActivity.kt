@@ -96,7 +96,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(androidx.activity.ExperimentalActivityApi::class)
 @Composable
 private fun AppRoot(prefs: Prefs) {
     var mode by rememberSaveable { mutableStateOf(ThemeMode.from(prefs.themeMode)) }
@@ -113,62 +112,7 @@ private fun AppRoot(prefs: Prefs) {
     var queryGeneration by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
-    // 加号展开 / 收缩：内容随圆同步渲染；退出时缩回加号圆钮位置，同时放出底层首页与 dock
-    var addVisible by remember { mutableStateOf(false) }
-    var addOrigin by remember { mutableStateOf(Offset.Unspecified) }
-    var screenBeforeAdd by remember { mutableStateOf<Screen>(Screen.Home) }
-    val addReveal = remember { Animatable(0f) }
-    var addJob by remember { mutableStateOf<Job?>(null) }
 
-    fun openAddPage() {
-        addJob?.cancel()
-        if (!addVisible) {
-            screenBeforeAdd = if (screen is Screen.Settings) Screen.Settings else Screen.Home
-        }
-        screen = screenBeforeAdd
-        addVisible = true
-        addJob = scope.launch {
-            addReveal.animateTo(
-                1f,
-                animationSpec = tween(durationMillis = 460, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
-            )
-        }
-    }
-
-    fun closeAddPage() {
-        if (!addVisible) return
-        addJob?.cancel()
-        screen = if (screenBeforeAdd is Screen.Settings) Screen.Settings else Screen.Home
-        addJob = scope.launch {
-            addReveal.animateTo(
-                0f,
-                animationSpec = tween(durationMillis = 380, easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)),
-            )
-            addVisible = false
-        }
-    }
-
-    // 加号展开成整页的选择器过渡：先铺满整屏，铺满后才渲染 AddProviderPage
-    var addExpanding by remember { mutableStateOf(false) }
-    var addOrigin by remember { mutableStateOf(Offset.Unspecified) }
-    val addReveal = remember { Animatable(0f) }
-
-    fun openAddPage() {
-        if (addExpanding) return
-        addExpanding = true
-        scope.launch {
-            addReveal.snapTo(0f)
-            addReveal.animateTo(
-                1f,
-                animationSpec = tween(durationMillis = 460, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
-            )
-            screen = Screen.Add
-            addReveal.snapTo(0f)
-            addExpanding = false
-        }
-    }
-
-    // OAuth 刷新发生在 IO 线程；回到主线程只合并登录态，保留用户同时编辑的名称等字段。
     fun persistProviderAuth(updated: Provider) {
         scope.launch {
             providers = providers.map { old ->
@@ -226,6 +170,40 @@ private fun AppRoot(prefs: Prefs) {
         }
     }
 
+    // 加号展开 / 收缩：内容随圆同步渲染；退出时缩回加号圆钮位置，同时放出底层首页与 dock
+    var addVisible by remember { mutableStateOf(false) }
+    var addOrigin by remember { mutableStateOf(Offset.Unspecified) }
+    var screenBeforeAdd by remember { mutableStateOf<Screen>(Screen.Home) }
+    val addReveal = remember { Animatable(0f) }
+    var addJob by remember { mutableStateOf<Job?>(null) }
+
+    fun openAddPage() {
+        addJob?.cancel()
+        if (!addVisible) {
+            screenBeforeAdd = if (screen is Screen.Settings) Screen.Settings else Screen.Home
+        }
+        screen = screenBeforeAdd
+        addVisible = true
+        addJob = scope.launch {
+            addReveal.animateTo(
+                1f,
+                animationSpec = tween(durationMillis = 460, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+            )
+        }
+    }
+
+    fun closeAddPage() {
+        if (!addVisible) return
+        addJob?.cancel()
+        screen = if (screenBeforeAdd is Screen.Settings) Screen.Settings else Screen.Home
+        addJob = scope.launch {
+            addReveal.animateTo(
+                0f,
+                animationSpec = tween(durationMillis = 380, easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)),
+            )
+            addVisible = false
+        }
+    }
     // 每次进入前台立即查询，并仅在前台按设定间隔轮询。
     // 离开前台会自动取消协程，不在后台耗电。
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -248,6 +226,7 @@ private fun AppRoot(prefs: Prefs) {
             refreshAll()
         }
     }
+
 
     QuotaTheme(mode) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -287,7 +266,7 @@ private fun AppRoot(prefs: Prefs) {
                             if (addVisible) {
                                 addReveal.animateTo(
                                     1f,
-                                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing()),
+                                    animationSpec = tween(durationMillis = 240, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                                 )
                             }
                         } else {
@@ -440,7 +419,7 @@ private fun AppRoot(prefs: Prefs) {
                                         drawContent()
                                     } else {
                                         val cp = Path().apply {
-                                            addCircle(startC.x, startC.y, r, Path.Direction.Clockwise)
+                                            addOval(androidx.compose.ui.geometry.Rect(startC.x - r, startC.y - r, startC.x + r, startC.y + r))
                                         }
                                         clipPath(cp) {
                                             this@drawWithContent.drawContent()
