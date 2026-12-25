@@ -1,6 +1,18 @@
 package io.paimon.quota.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import io.paimon.quota.data.Prefs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -24,8 +36,50 @@ fun SettingsScreen(
     autoRefreshIntervalSeconds: Int,
     onAutoRefreshIntervalChange: (Int) -> Unit,
     onBack: () -> Unit,
+    onBackupRestored: () -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember { Prefs(context) }
+    var backupMsg by remember { mutableStateOf<String?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val text = prefs.exportBackupJson()
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                            ?: throw IllegalStateException("无法写入目标文件")
+                    }
+                    backupMsg = "已导出备份（含明文密钥，请妥善保管）"
+                } catch (e: Exception) {
+                    backupMsg = "导出失败：" + (e.message ?: e.javaClass.simpleName)
+                }
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val text = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                            ?: throw IllegalStateException("无法读取文件")
+                    }
+                    val count = prefs.importBackupJson(text)
+                    backupMsg = "已恢复 $count 个账号配置与密钥"
+                    onBackupRestored()
+                } catch (e: Exception) {
+                    backupMsg = "导入失败：" + (e.message ?: e.javaClass.simpleName)
+                }
+            }
+        }
+    }
+
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -138,6 +192,29 @@ fun SettingsScreen(
                     )
                 }
                 Switch(checked = mergeAccounts, onCheckedChange = onMergeAccountsChange)
+            }
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(8.dp))
+            Text("数据备份与恢复", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "可把全部账号、API Key 与登录态一键导出备份；以后升级或换机时导入即可恢复，不用重新粘贴密钥。导出文件含明文密钥，请勿外传。",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { exportLauncher.launch("QuotaGauge-backup.json") }, shape = UiShapes.Control) {
+                    Text("导出配置备份")
+                }
+                OutlinedButton(
+                    onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                    shape = UiShapes.Control,
+                ) {
+                    Text("导入配置备份")
+                }
+            }
+            backupMsg?.let { msg ->
+                Text(msg, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
             }
             // 与首页一致：只提供滚动余量，内容可以穿到 Dock 后方，不留白色底带。
             Spacer(Modifier.fillMaxWidth().height(84.dp))
