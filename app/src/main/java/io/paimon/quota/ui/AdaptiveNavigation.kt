@@ -82,10 +82,10 @@ fun QuotaBottomDock(
     val isLight = !isSystemInDarkTheme()
     val primary = MaterialTheme.colorScheme.primary
     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
+    // 外胶囊圆角 31dp（62/2），药丸圆角 25dp（50/2）且四周内缩统一 6dp -> 严格同心平行曲率
     val barShape = RoundedCornerShape(31.dp)
-    val bubbleShape = RoundedCornerShape(26.dp)
+    val bubbleShape = RoundedCornerShape(25.dp)
 
-    // 槽位：0=额度（左），1=设置（右）；横向宽 196dp，纵轴高度 62dp 不变
     val posAnim = remember { Animatable(if (selected == QuotaDestination.SETTINGS) 1f else 0f) }
     LaunchedEffect(selected) {
         val target = if (selected == QuotaDestination.SETTINGS) 1f else 0f
@@ -95,7 +95,6 @@ fun QuotaBottomDock(
         )
     }
 
-    // 胶囊在左下端、加号在右下端分列；底部间距缩小让 dock 再靠下一点
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -115,77 +114,71 @@ fun QuotaBottomDock(
                         vibrancy()
                         blur(16f.dp.toPx())
                         lens(
-                            refractionHeight = 12f.dp.toPx(),
-                            refractionAmount = 20f.dp.toPx(),
-                            depthEffect = true,
-                            chromaticAberration = true,
+                            refractionHeight = 10f.dp.toPx(),
+                            refractionAmount = 14f.dp.toPx(),
+                            depthEffect = false,
+                            chromaticAberration = false,
                         )
                     },
-                    highlight = { Highlight.Default },
+                    highlight = null,
                     shadow = {
                         Shadow(
-                            radius = 20.dp,
-                            offset = DpOffset(0.dp, 6.dp),
-                            color = Color.Black.copy(alpha = if (isLight) 0.20f else 0.40f),
+                            radius = 18.dp,
+                            offset = DpOffset(0.dp, 5.dp),
+                            color = Color.Black.copy(alpha = if (isLight) 0.18f else 0.38f),
                             alpha = 1f,
                         )
                     },
                     onDrawSurface = {
                         drawRect(
-                            if (isLight) Color.White.copy(alpha = 0.28f)
-                            else Color(0xFF1C1E26).copy(alpha = 0.32f)
+                            if (isLight) Color.White.copy(alpha = 0.30f)
+                            else Color(0xFF1C1E26).copy(alpha = 0.34f)
                         )
                     },
-                )
-                .border(
-                    1.dp,
-                    if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f),
-                    barShape,
                 ),
         ) {
             val density = LocalDensity.current
             val slotWidthPx = constraints.maxWidth / 2f
-
-            // 药丸位置全部按像素坐标精确计算：上下边距同为 (62dp - 48dp)/2 = 7dp，左右在槽位内严格对称居中
-            val bubbleWidthPx = slotWidthPx - with(density) { 8.dp.toPx() }
-            val bubbleHeightPx = with(density) { 48.dp.toPx() }
-            val bubbleTopPx = (constraints.maxHeight - bubbleHeightPx) / 2f
-            val bubbleWidthDp = with(density) { bubbleWidthPx.toDp() }
-            val bubbleHeightDp = with(density) { bubbleHeightPx.toDp() }
+            // 四边统一 6dp 内缩：y 上下各 6dp（高 50dp），x 槽内左右各 6dp（宽 slotWidth - 12dp = 86dp）
+            val insetPx = with(density) { 6.dp.toPx() }
+            val bubbleWidthPx = slotWidthPx - 2f * insetPx
+            val bubbleHeightPx = constraints.maxHeight - 2f * insetPx
+            val bubbleW = with(density) { bubbleWidthPx.toDp() }
+            val bubbleH = with(density) { bubbleHeightPx.toDp() }
 
             Box(
                 modifier = Modifier
                     .offset {
-                        val xPx = posAnim.value * slotWidthPx + (slotWidthPx - bubbleWidthPx) / 2f
-                        IntOffset(xPx.roundToInt(), bubbleTopPx.roundToInt())
+                        val xPx = posAnim.value * slotWidthPx + insetPx
+                        IntOffset(xPx.roundToInt(), insetPx.roundToInt())
                     }
-                    .width(bubbleWidthDp)
-                    .height(bubbleHeightDp)
+                    .width(bubbleW)
+                    .height(bubbleH)
                     .drawBackdrop(
                         backdrop = backdrop,
-                        shape = { RoundedCornerShape(24.dp) },
+                        shape = { bubbleShape },
                         effects = {
                             vibrancy()
                             blur(6f.dp.toPx())
                             lens(
-                                refractionHeight = 7f.dp.toPx(),
-                                refractionAmount = 14f.dp.toPx(),
-                                depthEffect = true,
-                                chromaticAberration = true,
+                                refractionHeight = 6f.dp.toPx(),
+                                refractionAmount = 10f.dp.toPx(),
+                                depthEffect = false,
+                                chromaticAberration = false,
                             )
                         },
-                        highlight = { Highlight.Default },
+                        highlight = null,
                         shadow = {
                             Shadow(
                                 radius = 10.dp,
                                 offset = DpOffset(0.dp, 3.dp),
-                                color = Color.Black.copy(alpha = if (isLight) 0.18f else 0.32f),
+                                color = Color.Black.copy(alpha = if (isLight) 0.16f else 0.30f),
                                 alpha = 1f,
                             )
                         },
                         onDrawSurface = {
                             drawRect(
-                                if (isLight) Color.White.copy(alpha = 0.50f)
+                                if (isLight) Color.White.copy(alpha = 0.52f)
                                 else Color.White.copy(alpha = 0.14f)
                             )
                         },
@@ -218,7 +211,7 @@ fun QuotaBottomDock(
             }
         }
 
-        // 右下端独立加号圆钮：同样加模糊磨砂
+        // 右下端独立加号圆钮：同样去掉高光和描边，只留磨砂和柔和阴影
         Box(
             modifier = Modifier
                 .size(58.dp)
@@ -232,32 +225,27 @@ fun QuotaBottomDock(
                         vibrancy()
                         blur(16f.dp.toPx())
                         lens(
-                            refractionHeight = 10f.dp.toPx(),
-                            refractionAmount = 20f.dp.toPx(),
-                            depthEffect = true,
-                            chromaticAberration = true,
+                            refractionHeight = 8f.dp.toPx(),
+                            refractionAmount = 14f.dp.toPx(),
+                            depthEffect = false,
+                            chromaticAberration = false,
                         )
                     },
-                    highlight = { Highlight.Default },
+                    highlight = null,
                     shadow = {
                         Shadow(
-                            radius = 20.dp,
-                            offset = DpOffset(0.dp, 6.dp),
-                            color = Color.Black.copy(alpha = if (isLight) 0.20f else 0.40f),
+                            radius = 18.dp,
+                            offset = DpOffset(0.dp, 5.dp),
+                            color = Color.Black.copy(alpha = if (isLight) 0.18f else 0.38f),
                             alpha = 1f,
                         )
                     },
                     onDrawSurface = {
                         drawRect(
-                            if (isLight) Color.White.copy(alpha = 0.32f)
-                            else Color(0xFF1C1E26).copy(alpha = 0.34f)
+                            if (isLight) Color.White.copy(alpha = 0.34f)
+                            else Color(0xFF1C1E26).copy(alpha = 0.36f)
                         )
                     },
-                )
-                .border(
-                    1.dp,
-                    if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f),
-                    CircleShape,
                 ),
             contentAlignment = Alignment.Center,
         ) {
