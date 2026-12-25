@@ -6,6 +6,7 @@ import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,6 +83,7 @@ internal fun QwenLoginDialog(
     var timedOut by remember { mutableStateOf(false) }
     var currentUrl by remember { mutableStateOf(startUrl) }
     var pageError by remember { mutableStateOf<String?>(null) }
+    var consoleNote by remember { mutableStateOf<String?>(null) }
     var webView by remember { mutableStateOf<WebView?>(null) }
 
     BackHandler {
@@ -126,6 +128,7 @@ internal fun QwenLoginDialog(
 
                 Text(
                     pageError?.let { "加载失败：$it" }
+                        ?: consoleNote
                         ?: if (timedOut) "还没检测到登录，继续操作即可；也可以返回手动粘贴 Cookie"
                         else "登录完成后会自动保存登录状态并返回",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -155,11 +158,59 @@ internal fun QwenLoginDialog(
                             settings.databaseEnabled = true
                             settings.userAgentString = DESKTOP_UA
                             settings.loadsImagesAutomatically = true
+                            settings.javaScriptCanOpenWindowsAutomatically = true
+                            settings.setSupportMultipleWindows(true)
                             settings.mixedContentMode =
                                 android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
                             CookieManager.getInstance().setAcceptCookie(true)
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onConsoleMessage(
+                                    msg: android.webkit.ConsoleMessage,
+                                ): Boolean {
+                                    if (msg.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                                        consoleNote = "JS: " + msg.message().take(90)
+                                    }
+                                    return true
+                                }
+
+                                override fun onCreateWindow(
+                                    view: WebView,
+                                    isDialog: Boolean,
+                                    isUserGesture: Boolean,
+                                    resultMsg: android.os.Message,
+                                ): Boolean {
+                                    // 登录 SSO 常走 window.open：把新窗口的内容直接接到当前 WebView。
+                                    val popup = WebView(view.context)
+                                    popup.settings.javaScriptEnabled = true
+                                    popup.settings.domStorageEnabled = true
+                                    popup.settings.userAgentString = DESKTOP_UA
+                                    popup.webViewClient = object : WebViewClient() {
+                                        override fun onPageStarted(
+                                            v: WebView?,
+                                            url: String?,
+                                            favicon: android.graphics.Bitmap?,
+                                        ) {
+                                            if (!url.isNullOrBlank()) view.loadUrl(url)
+                                        }
+
+                                        override fun shouldOverrideUrlLoading(
+                                            v: WebView?,
+                                            request: android.webkit.WebResourceRequest?,
+                                        ): Boolean {
+                                            val target = request?.url?.toString()
+                                            if (!target.isNullOrBlank()) view.loadUrl(target)
+                                            return true
+                                        }
+                                    }
+                                    val transport =
+                                        resultMsg.obj as? WebView.WebViewTransport ?: return false
+                                    transport.webView = popup
+                                    resultMsg.sendToTarget()
+                                    return true
+                                }
+                            }
                             webViewClient = object : WebViewClient() {
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     loading = false

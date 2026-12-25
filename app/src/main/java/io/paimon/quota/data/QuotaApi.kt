@@ -8,6 +8,7 @@ import io.paimon.quota.data.provider.GitHubCopilotProvider
 import io.paimon.quota.data.provider.MimoProvider
 import io.paimon.quota.data.provider.OpencodeGoProvider
 import io.paimon.quota.data.provider.QwenCodingPlanProvider
+import io.paimon.quota.data.provider.QwenTokenPlanProvider
 import io.paimon.quota.data.provider.VolcengineProvider
 import io.paimon.quota.data.provider.ZenmuxProvider
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +69,7 @@ object QuotaApi {
                 ProviderKind.ANTIGRAVITY -> AntigravityProvider.fetch(p, onProviderUpdated)
                 ProviderKind.GITHUB_COPILOT -> GitHubCopilotProvider.fetch(p)
                 ProviderKind.QWEN_CLOUD_INDIVIDUAL -> QwenCodingPlanProvider.fetch(p)
+                ProviderKind.QWEN_TOKEN_PLAN -> QwenTokenPlanProvider.fetch(p)
 
                 ProviderKind.CODEX -> parseCodex(
                     Http.get(
@@ -184,25 +186,55 @@ object QuotaApi {
         val body = r.json ?: return QuotaResult(false, error = "返回不是 JSON")
         val tiers = mutableListOf<Tier>()
 
-        body.optJSONArray("limits")?.let { limits ->
-            for (i in 0 until limits.length()) {
-                val detail = limits.optJSONObject(i)?.optJSONObject("detail") ?: continue
-                val limit = toDouble(detail.opt("limit")) ?: 1.0
-                val remain = toDouble(detail.opt("remaining")) ?: 0.0
-                tiers.add(
-                    Tier(
-                        "5 小时",
-                        usedPct(limit - remain, limit),
-                        resetText(detail.opt("resetTime")),
+        // 新版 Kimi 已取消周额度，改为月额度：优先读 usages（limit_5h / limit_month_code / limit_month_total）
+        val usages = body.optJSONObject("usages")
+        val hasMonth = usages != null &&
+            (usages.optJSONObject("limit_month_code") != null || usages.optJSONObject("limit_month_total") != null)
+
+        fun addRatioWindow(win: JSONObject, label: String) {
+            val ratio = toDouble(win.opt("used_ratio"))
+            val pct = if (ratio != null) {
+                (if (ratio <= 1.0) ratio * 100.0 else ratio).coerceIn(0.0, 100.0)
+            } else {
+                val limit = toDouble(win.opt("limit")) ?: 1.0
+                val remain = toDouble(win.opt("remaining")) ?: 0.0
+                usedPct(limit - remain, limit)
+            }
+            val reset = win.opt("reset_time") ?: win.opt("resetTime")
+            tiers.add(Tier(label, pct, resetText(reset)))
+        }
+
+        val limit5h = usages?.optJSONObject("limit_5h")
+        if (limit5h != null) {
+            addRatioWindow(limit5h, "5 小时")
+        } else {
+            body.optJSONArray("limits")?.let { limits ->
+                for (i in 0 until limits.length()) {
+                    val detail = limits.optJSONObject(i)?.optJSONObject("detail") ?: continue
+                    val limit = toDouble(detail.opt("limit")) ?: 1.0
+                    val remain = toDouble(detail.opt("remaining")) ?: 0.0
+                    tiers.add(
+                        Tier(
+                            "5 小时",
+                            usedPct(limit - remain, limit),
+                            resetText(detail.opt("resetTime")),
+                        )
                     )
-                )
+                }
             }
         }
-        body.optJSONObject("usage")?.let { usage ->
-            val limit = toDouble(usage.opt("limit")) ?: 1.0
-            val remain = toDouble(usage.opt("remaining")) ?: 0.0
-            tiers.add(Tier("本周", usedPct(limit - remain, limit), resetText(usage.opt("resetTime"))))
+
+        if (hasMonth && usages != null) {
+            usages.optJSONObject("limit_month_code")?.let { addRatioWindow(it, "本月代码") }
+            usages.optJSONObject("limit_month_total")?.let { addRatioWindow(it, "本月总额") }
+        } else {
+            body.optJSONObject("usage")?.let { usage ->
+                val limit = toDouble(usage.opt("limit")) ?: 1.0
+                val remain = toDouble(usage.opt("remaining")) ?: 0.0
+                tiers.add(Tier("本周", usedPct(limit - remain, limit), resetText(usage.opt("resetTime"))))
+            }
         }
+
         return if (tiers.isEmpty()) QuotaResult(false, error = "无额度字段")
         else QuotaResult(true, tiers = tiers)
     }

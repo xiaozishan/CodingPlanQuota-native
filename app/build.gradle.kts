@@ -12,8 +12,8 @@ android {
         applicationId = "io.paimon.quota"
         minSdk = 26
         targetSdk = 36
-        versionCode = 50
-        versionName = "0.7.4"
+        versionCode = 59
+        versionName = "0.8.4"
     }
 
     signingConfigs {
@@ -95,6 +95,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+
 
 
 

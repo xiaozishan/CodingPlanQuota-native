@@ -71,6 +71,10 @@ private fun fieldsFor(kind: ProviderKind): List<ExtraField> = when (kind) {
         ExtraField("cookie", "阿里云控制台 Cookie（默认）", secret = true, multiline = true),
     )
 
+    ProviderKind.QWEN_TOKEN_PLAN -> listOf(
+        ExtraField("consoleBaseUrl", "控制台地址（可空；填国际站地址走国际）"),
+    )
+
     else -> emptyList()
 }
 
@@ -88,6 +92,7 @@ private fun tokenLabel(kind: ProviderKind): String = when (kind) {
     ProviderKind.CODEX_FEELOL -> "feelol token"
     ProviderKind.GITHUB_COPILOT -> "GitHub Copilot OAuth token"
     ProviderKind.QWEN_CLOUD_INDIVIDUAL -> "Coding Plan API Key（备用，可留空）"
+    ProviderKind.QWEN_TOKEN_PLAN -> "控制台 access_token（可用下方浏览器登录）"
     else -> "API Key"
 }
 
@@ -113,6 +118,8 @@ private fun hintText(kind: ProviderKind): String = when (kind) {
         "粘贴 Copilot 登录使用的 GitHub OAuth token（通常以 ghu_ 开头）；查询 api.github.com/copilot_internal/user 的 Premium requests 余额。内部接口可能变动。"
     ProviderKind.QWEN_CLOUD_INDIVIDUAL ->
         "默认使用控制台会话：先登录对应区域的阿里云百炼 Coding Plan 页面，再从浏览器开发者工具 Network 复制该控制台请求的完整 Cookie。Cookie 与备用 API Key 都加密保存，只发往所选控制台；自定义地址会收到凭据，请只填写信任的 HTTPS 地址。控制台地址留空时依次查询国际站和国内站，填写后只查该分区。失败卡片会显示 HTTP 状态码和限量响应片段。"
+    ProviderKind.QWEN_TOKEN_PLAN ->
+        "百炼 Individual（个人版 Token Plan）：点下方按钮用系统浏览器打开控制台登录，登录完自动把 access_token 带回来，不用手工抓 Cookie。查询走 cli/api.json 的 tokenplan/personal/api/v2/usage。"
     ProviderKind.CUSTOM -> "地址返回 JSON 时优先读 used_pct，否则显示原始返回片段。"
     else -> "凭据只保存在本机，用 Android Keystore 加密（AES-256-GCM）。"
 }
@@ -330,6 +337,65 @@ fun EditScreen(
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+
+            if (kind == ProviderKind.QWEN_TOKEN_PLAN) {
+                var regionIndex by remember { mutableStateOf(0) }
+                Button(
+                    shape = UiShapes.Control,
+                    enabled = !loginBusy,
+                    onClick = {
+                        loginError = null
+                        loginBusy = true
+                        val target = if (regionIndex == 0) {
+                            "https://bailian.console.aliyun.com"
+                        } else {
+                            "https://modelstudio.console.alibabacloud.com"
+                        }
+                        scope.launch {
+                            try {
+                                val token = QwenConsoleLogin.login(context, target)
+                                keyText = token
+                                extras["consoleBaseUrl"] = target
+                                loginError = "登录成功，access_token 已填好"
+                            } catch (e: Exception) {
+                                loginError = "登录失败：" + (e.message ?: "超时或回调没到")
+                            } finally {
+                                loginBusy = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (loginBusy) "等待浏览器登录…" else "用系统浏览器登录（百炼 Individual）")
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    listOf("国内控制台" to 0, "国际控制台" to 1).forEach { (label, idx) ->
+                        OutlinedButton(
+                            shape = UiShapes.Control,
+                            border = BorderStroke(
+                                UiDimens.BorderWidth,
+                                MaterialTheme.colorScheme.outline,
+                            ),
+                            onClick = { regionIndex = idx },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(if (regionIndex == idx) "✓ $label" else label)
+                        }
+                    }
+                }
+
+                loginError?.let { msg ->
+                    Text(
+                        msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             if (kind == ProviderKind.QWEN_CLOUD_INDIVIDUAL) {
