@@ -19,6 +19,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -96,6 +106,26 @@ private fun AppRoot(prefs: Prefs) {
     var loading by remember { mutableStateOf(false) }
     var queryGeneration by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
+
+    // 加号展开成整页的选择器过渡：先铺满整屏，铺满后才渲染 AddProviderPage
+    var addExpanding by remember { mutableStateOf(false) }
+    var addOrigin by remember { mutableStateOf(Offset.Unspecified) }
+    val addReveal = remember { Animatable(0f) }
+
+    fun openAddPage() {
+        if (addExpanding) return
+        addExpanding = true
+        scope.launch {
+            addReveal.snapTo(0f)
+            addReveal.animateTo(
+                1f,
+                animationSpec = tween(durationMillis = 460, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+            )
+            screen = Screen.Add
+            addReveal.snapTo(0f)
+            addExpanding = false
+        }
+    }
 
     // OAuth 刷新发生在 IO 线程；回到主线程只合并登录态，保留用户同时编辑的名称等字段。
     fun persistProviderAuth(updated: Provider) {
@@ -201,24 +231,25 @@ private fun AppRoot(prefs: Prefs) {
                     // 顶层不再重复消费状态栏 inset；各页面自行保留可交互内容的安全间距。
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     bottomBar = {
-                        if (!sideDock) {
+                        if (!sideDock && !addExpanding && screen != Screen.Add) {
                             QuotaBottomDock(
                                 backdrop = liquidBackdrop,
                                 selected = selectedDestination,
                                 onSelect = onDestinationSelect,
-                                onAdd = { screen = Screen.Add },
+                                onAdd = { openAddPage() },
+                                onAddOrigin = { addOrigin = it },
                             )
                         }
                     },
                 ) { _ ->
                     // 不消费 dock 高度，列表可以直接绘制到胶囊和系统导航栏后面。
                     Row(Modifier.fillMaxSize()) {
-                        if (sideDock) {
+                        if (sideDock && !addExpanding && screen != Screen.Add) {
                             QuotaSideDock(
                                 backdrop = liquidBackdrop,
                                 selected = selectedDestination,
                                 onSelect = onDestinationSelect,
-                                onAdd = { screen = Screen.Add },
+                                onAdd = { openAddPage() },
                             )
                         }
 
@@ -307,6 +338,42 @@ private fun AppRoot(prefs: Prefs) {
                 )
                         }
                         }
+                    }
+                }
+
+                // 加号铺满整屏的过渡遮罩（铺满后 AddProviderPage 的同色背景无缝接手）
+                if (addExpanding) {
+                    val bgColor = MaterialTheme.colorScheme.background
+                    val darkBg = bgColor.luminance() < 0.5f
+                    val glassStart = if (darkBg) Color(0xFF2A2D36) else Color.White
+                    val p = addReveal.value
+                    val origin = addOrigin
+                    val density = LocalDensity.current
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val startC = if (origin != Offset.Unspecified) {
+                            origin
+                        } else {
+                            Offset(
+                                size.width - with(density) { 45.dp.toPx() },
+                                size.height - with(density) { 72.dp.toPx() },
+                            )
+                        }
+                        val maxR = listOf(
+                            Offset.Zero,
+                            Offset(size.width, 0f),
+                            Offset(0f, size.height),
+                            Offset(size.width, size.height),
+                        ).maxOf { (it - startC).getDistance() }
+                        val startR = with(density) { 29.dp.toPx() }
+                        val r = startR + (maxR - startR) * p
+                        val col = lerp(glassStart, bgColor, (p * 2.2f).coerceIn(0f, 1f))
+                        drawCircle(color = col, radius = r, center = startC)
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.6f * (1f - p)),
+                            radius = r,
+                            center = startC,
+                            style = Stroke(width = with(density) { 1.5.dp.toPx() }),
+                        )
                     }
                 }
 
