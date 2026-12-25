@@ -19,6 +19,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.Job
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -107,27 +112,7 @@ private fun AppRoot(prefs: Prefs) {
     var queryGeneration by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
-    // 加号展开成整页的选择器过渡：先铺满整屏，铺满后才渲染 AddProviderPage
-    var addExpanding by remember { mutableStateOf(false) }
-    var addOrigin by remember { mutableStateOf(Offset.Unspecified) }
-    val addReveal = remember { Animatable(0f) }
 
-    fun openAddPage() {
-        if (addExpanding) return
-        addExpanding = true
-        scope.launch {
-            addReveal.snapTo(0f)
-            addReveal.animateTo(
-                1f,
-                animationSpec = tween(durationMillis = 460, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
-            )
-            screen = Screen.Add
-            addReveal.snapTo(0f)
-            addExpanding = false
-        }
-    }
-
-    // OAuth 刷新发生在 IO 线程；回到主线程只合并登录态，保留用户同时编辑的名称等字段。
     fun persistProviderAuth(updated: Provider) {
         scope.launch {
             providers = providers.map { old ->
@@ -185,6 +170,40 @@ private fun AppRoot(prefs: Prefs) {
         }
     }
 
+    // 加号展开 / 收缩：内容随圆同步渲染；退出时缩回加号圆钮位置，同时放出底层首页与 dock
+    var addVisible by remember { mutableStateOf(false) }
+    var addOrigin by remember { mutableStateOf(Offset.Unspecified) }
+    var screenBeforeAdd by remember { mutableStateOf<Screen>(Screen.Home) }
+    val addReveal = remember { Animatable(0f) }
+    var addJob by remember { mutableStateOf<Job?>(null) }
+
+    fun openAddPage() {
+        addJob?.cancel()
+        if (!addVisible) {
+            screenBeforeAdd = if (screen is Screen.Settings) Screen.Settings else Screen.Home
+        }
+        screen = screenBeforeAdd
+        addVisible = true
+        addJob = scope.launch {
+            addReveal.animateTo(
+                1f,
+                animationSpec = tween(durationMillis = 460, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+            )
+        }
+    }
+
+    fun closeAddPage() {
+        if (!addVisible) return
+        addJob?.cancel()
+        screen = if (screenBeforeAdd is Screen.Settings) Screen.Settings else Screen.Home
+        addJob = scope.launch {
+            addReveal.animateTo(
+                0f,
+                animationSpec = tween(durationMillis = 380, easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)),
+            )
+            addVisible = false
+        }
+    }
     // 每次进入前台立即查询，并仅在前台按设定间隔轮询。
     // 离开前台会自动取消协程，不在后台耗电。
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -208,10 +227,15 @@ private fun AppRoot(prefs: Prefs) {
         }
     }
 
+
     QuotaTheme(mode) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                val liquidBackdrop = rememberLayerBackdrop()
+                val bgColor = MaterialTheme.colorScheme.background
+                val liquidBackdrop = rememberLayerBackdrop {
+                    drawRect(bgColor)
+                    drawContent()
+                }
                 val sideDock = maxWidth >= 600.dp
                 val selectedDestination = if (screen == Screen.Settings) {
                     QuotaDestination.SETTINGS
@@ -225,13 +249,38 @@ private fun AppRoot(prefs: Prefs) {
                     }
                 }
 
+                // 预测性返回：侧滑拖动时圆跟着手指收缩，松手确认缩回加号，反悔取消恢复铺满
+                androidx.activity.compose.PredictiveBackHandler(enabled = addVisible) { events ->
+                    val cancelled = try {
+                        events.collect { ev ->
+                            addJob?.cancel()
+                            val mapped = (1f - ev.progress.coerceIn(0f, 1f) * 1.35f).coerceIn(0f, 1f)
+                            addReveal.snapTo(mapped)
+                        }
+                        false
+                    } catch (c: kotlinx.coroutines.CancellationException) {
+                        true
+                    }
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                        if (cancelled) {
+                            if (addVisible) {
+                                addReveal.animateTo(
+                                    1f,
+                                    animationSpec = tween(durationMillis = 240, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                                )
+                            }
+                        } else {
+                            closeAddPage()
+                        }
+                    }
+                }
+
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
-                    containerColor = MaterialTheme.colorScheme.background,
-                    // 顶层不再重复消费状态栏 inset；各页面自行保留可交互内容的安全间距。
+                    containerColor = bgColor,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     bottomBar = {
-                        if (!sideDock && !addExpanding && screen != Screen.Add) {
+                        if (!sideDock) {
                             QuotaBottomDock(
                                 backdrop = liquidBackdrop,
                                 selected = selectedDestination,
@@ -242,9 +291,8 @@ private fun AppRoot(prefs: Prefs) {
                         }
                     },
                 ) { _ ->
-                    // 不消费 dock 高度，列表可以直接绘制到胶囊和系统导航栏后面。
                     Row(Modifier.fillMaxSize()) {
-                        if (sideDock && !addExpanding && screen != Screen.Add) {
+                        if (sideDock) {
                             QuotaSideDock(
                                 backdrop = liquidBackdrop,
                                 selected = selectedDestination,
@@ -257,126 +305,151 @@ private fun AppRoot(prefs: Prefs) {
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                // Dock 只采集页面内容，不能把 Dock 自身采进去形成递归绘制。
                                 .layerBackdrop(liquidBackdrop),
                         ) {
-                        when (val s = screen) {
-                Screen.Home -> HomeScreen(
-                    providers = providers,
-                    results = results,
-                    loading = loading,
-                    onRefresh = { refreshAll() },
-                    onEdit = { screen = Screen.Edit(it) },
-                    onDelete = { removed ->
-                        val removedIds = removed.mapTo(mutableSetOf()) { it.id }
-                        providers = providers.filterNot { it.id in removedIds }
-                        results = results.filterKeys { it !in removedIds }
-                        prefs.saveProviders(providers)
-                        prefs.saveQuotaResults(results)
-                        queryGeneration++
-                    },
-                    mergeAccounts = mergeAccounts,
-                )
+                            when (val s = screen) {
+                                Screen.Home -> HomeScreen(
+                                    providers = providers,
+                                    results = results,
+                                    loading = loading,
+                                    onRefresh = { refreshAll() },
+                                    onEdit = { screen = Screen.Edit(it) },
+                                    onDelete = { removed ->
+                                        val removedIds = removed.mapTo(mutableSetOf()) { it.id }
+                                        providers = providers.filterNot { it.id in removedIds }
+                                        results = results.filterKeys { it !in removedIds }
+                                        prefs.saveProviders(providers)
+                                        prefs.saveQuotaResults(results)
+                                        queryGeneration++
+                                    },
+                                    mergeAccounts = mergeAccounts,
+                                )
 
-                is Screen.Edit -> EditScreen(
-                    existing = s.provider,
-                    initialKind = s.initialKind,
-                    onBack = { screen = Screen.Home },
-                    onSave = { p ->
-                        providers = if (s.provider == null) providers + p
-                        else providers.map { if (it.id == p.id) p else it }
-                        prefs.saveProviders(providers)
-                        queryGeneration++
-                        screen = Screen.Home
-                    },
-                    onDelete = if (s.provider == null) null else { p ->
-                        providers = providers.filterNot { it.id == p.id }
-                        prefs.saveProviders(providers)
-                        queryGeneration++
-                        screen = Screen.Home
-                    },
-                )
+                                is Screen.Edit -> EditScreen(
+                                    existing = s.provider,
+                                    initialKind = s.initialKind,
+                                    onBack = { screen = Screen.Home },
+                                    onSave = { p ->
+                                        providers = if (s.provider == null) providers + p
+                                        else providers.map { if (it.id == p.id) p else it }
+                                        prefs.saveProviders(providers)
+                                        queryGeneration++
+                                        screen = Screen.Home
+                                    },
+                                    onDelete = if (s.provider == null) null else { p ->
+                                        providers = providers.filterNot { it.id == p.id }
+                                        prefs.saveProviders(providers)
+                                        queryGeneration++
+                                        screen = Screen.Home
+                                    },
+                                )
 
-                Screen.Add -> AddProviderPage(
-                    onDismiss = { screen = Screen.Home },
-                    onSelect = { kind ->
-                        screen = Screen.Edit(null, kind)
-                    },
-                )
+                                Screen.Add -> AddProviderPage(
+                                    onDismiss = { closeAddPage() },
+                                    onSelect = { kind -> screen = Screen.Edit(null, kind) },
+                                    handleBackInternally = false,
+                                )
 
-                Screen.Settings -> SettingsScreen(
-                    mode = mode,
-                    onModeChange = { m ->
-                        mode = m
-                        prefs.themeMode = m.key
-                    },
-                    mergeAccounts = mergeAccounts,
-                    onMergeAccountsChange = { enabled ->
-                        mergeAccounts = enabled
-                        prefs.mergeAccounts = enabled
-                    },
-                    autoRefreshEnabled = autoRefreshEnabled,
-                    onAutoRefreshEnabledChange = { enabled ->
-                        autoRefreshEnabled = enabled
-                        prefs.autoRefreshEnabled = enabled
-                    },
-                    autoRefreshIntervalSeconds = autoRefreshIntervalSeconds,
-                    onAutoRefreshIntervalChange = { seconds ->
-                        autoRefreshIntervalSeconds = seconds
-                        prefs.autoRefreshIntervalSeconds = seconds
-                    },
-                    onBack = { screen = Screen.Home },
-                    onBackupRestored = {
-                        providers = prefs.loadProviders()
-                        results = prefs.loadQuotaResults()
-                        mode = ThemeMode.from(prefs.themeMode)
-                        mergeAccounts = prefs.mergeAccounts
-                        autoRefreshEnabled = prefs.autoRefreshEnabled
-                        autoRefreshIntervalSeconds = prefs.autoRefreshIntervalSeconds
-                        queryGeneration++
-                    },
-                )
-                        }
+                                Screen.Settings -> SettingsScreen(
+                                    mode = mode,
+                                    onModeChange = { m ->
+                                        mode = m
+                                        prefs.themeMode = m.key
+                                    },
+                                    mergeAccounts = mergeAccounts,
+                                    onMergeAccountsChange = { enabled ->
+                                        mergeAccounts = enabled
+                                        prefs.mergeAccounts = enabled
+                                    },
+                                    autoRefreshEnabled = autoRefreshEnabled,
+                                    onAutoRefreshEnabledChange = { enabled ->
+                                        autoRefreshEnabled = enabled
+                                        prefs.autoRefreshEnabled = enabled
+                                    },
+                                    autoRefreshIntervalSeconds = autoRefreshIntervalSeconds,
+                                    onAutoRefreshIntervalChange = { seconds ->
+                                        autoRefreshIntervalSeconds = seconds
+                                        prefs.autoRefreshIntervalSeconds = seconds
+                                    },
+                                    onBack = { screen = Screen.Home },
+                                    onBackupRestored = {
+                                        providers = prefs.loadProviders()
+                                        results = prefs.loadQuotaResults()
+                                        mode = ThemeMode.from(prefs.themeMode)
+                                        mergeAccounts = prefs.mergeAccounts
+                                        autoRefreshEnabled = prefs.autoRefreshEnabled
+                                        autoRefreshIntervalSeconds = prefs.autoRefreshIntervalSeconds
+                                        queryGeneration++
+                                    },
+                                )
+                            }
                         }
                     }
                 }
 
-                // 加号铺满整屏的过渡遮罩（铺满后 AddProviderPage 的同色背景无缝接手）
-                if (addExpanding) {
-                    val bgColor = MaterialTheme.colorScheme.background
-                    val darkBg = bgColor.luminance() < 0.5f
-                    val glassStart = if (darkBg) Color(0xFF2A2D36) else Color.White
-                    val p = addReveal.value
-                    val origin = addOrigin
+                // 加号圆形扩散层：供应商选择器在圆内同步渲染；铺满后盖住 dock；退出时圆缩回加号位置露出首页与 dock
+                if (addVisible) {
                     val density = LocalDensity.current
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val startC = if (origin != Offset.Unspecified) {
-                            origin
-                        } else {
-                            Offset(
-                                size.width - with(density) { 45.dp.toPx() },
-                                size.height - with(density) { 72.dp.toPx() },
-                            )
-                        }
-                        val maxR = listOf(
-                            Offset.Zero,
-                            Offset(size.width, 0f),
-                            Offset(0f, size.height),
-                            Offset(size.width, size.height),
-                        ).maxOf { (it - startC).getDistance() }
-                        val startR = with(density) { 29.dp.toPx() }
-                        val r = startR + (maxR - startR) * p
-                        val col = lerp(glassStart, bgColor, (p * 2.2f).coerceIn(0f, 1f))
-                        drawCircle(color = col, radius = r, center = startC)
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.6f * (1f - p)),
-                            radius = r,
-                            center = startC,
-                            style = Stroke(width = with(density) { 1.5.dp.toPx() }),
+                    val maxWPx = constraints.maxWidth.toFloat()
+                    val maxHPx = constraints.maxHeight.toFloat()
+                    val startC = if (addOrigin != Offset.Unspecified) {
+                        addOrigin
+                    } else {
+                        Offset(
+                            maxWPx - with(density) { 45.dp.toPx() },
+                            maxHPx - with(density) { 72.dp.toPx() },
                         )
                     }
-                }
+                    val targetR = listOf(
+                        Offset.Zero,
+                        Offset(maxWPx, 0f),
+                        Offset(0f, maxHPx),
+                        Offset(maxWPx, maxHPx),
+                    ).maxOf { (it - startC).getDistance() }
+                    val startRPx = with(density) { 29.dp.toPx() }
+                    val p = addReveal.value.coerceIn(0f, 1f)
+                    val r = (startRPx + (targetR - startRPx) * p).coerceAtLeast(1f)
 
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .drawWithContent {
+                                    if (p >= 0.999f) {
+                                        drawContent()
+                                    } else {
+                                        val cp = Path().apply {
+                                            addOval(androidx.compose.ui.geometry.Rect(startC.x - r, startC.y - r, startC.x + r, startC.y + r))
+                                        }
+                                        clipPath(cp) {
+                                            this@drawWithContent.drawContent()
+                                        }
+                                    }
+                                },
+                        ) {
+                            AddProviderPage(
+                                onDismiss = { closeAddPage() },
+                                onSelect = { kind ->
+                                    addJob?.cancel()
+                                    addVisible = false
+                                    scope.launch { addReveal.snapTo(0f) }
+                                    screen = Screen.Edit(null, kind)
+                                },
+                                handleBackInternally = false,
+                            )
+                        }
+                        if (p < 0.995f) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.8f * (1f - p)),
+                                    radius = r,
+                                    center = startC,
+                                    style = Stroke(width = with(density) { 2.dp.toPx() }),
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
