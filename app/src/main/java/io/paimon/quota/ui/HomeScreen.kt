@@ -124,12 +124,7 @@ fun HomeScreen(
                                 "删除${p.name.ifBlank { p.kind.label }}"
                             },
                             onDelete = { onDelete(group) },
-                            modifier = Modifier.animateItemPlacement(
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow,
-                                ),
-                            ),
+                            modifier = Modifier.animateItem(),
                         ) {
                             if (group.size > 1) {
                                 MergedProviderCard(

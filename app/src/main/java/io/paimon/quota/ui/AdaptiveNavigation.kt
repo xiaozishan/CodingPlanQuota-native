@@ -1,6 +1,7 @@
 package io.paimon.quota.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -123,31 +124,29 @@ fun QuotaSideDock(
             .navigationBarsPadding()
             .padding(8.dp),
     ) {
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(340.dp)
-                    .drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { RoundedCornerShape(24.dp) },
-                        effects = {
-                            vibrancy()
-                            blur(20f.dp.toPx())
-                        },
-                    ),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.2f),
-                shape = RoundedCornerShape(24.dp),
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(320.dp)
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { RoundedCornerShape(24.dp) },
+                    effects = {
+                        vibrancy()
+                        blur(20f.dp.toPx())
+                    },
+                ),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.2f),
+            shape = RoundedCornerShape(24.dp),
+        ) {
+            Column(
+                Modifier.fillMaxSize().padding(vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(
-                    Modifier.fillMaxSize().padding(vertical = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    androidx.compose.material3.FilledTonalButton(onClick = { onSelect(QuotaDestination.HOME) }) { Text("额度", fontSize = 12.sp) }
-                    androidx.compose.material3.FilledTonalButton(onClick = onAdd) { Icon(Icons.Filled.Add, "添加") }
-                    androidx.compose.material3.FilledTonalButton(onClick = { onSelect(QuotaDestination.SETTINGS) }) { Text("设置", fontSize = 12.sp) }
-                }
+                androidx.compose.material3.FilledTonalButton(onClick = { onSelect(QuotaDestination.HOME) }) { Text("额度", fontSize = 12.sp) }
+                androidx.compose.material3.FilledTonalButton(onClick = onAdd) { Icon(Icons.Filled.Add, "添加") }
+                androidx.compose.material3.FilledTonalButton(onClick = { onSelect(QuotaDestination.SETTINGS) }) { Text("设置", fontSize = 12.sp) }
             }
         }
     }
