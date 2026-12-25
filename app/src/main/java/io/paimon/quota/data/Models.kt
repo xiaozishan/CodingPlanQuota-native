@@ -30,6 +30,8 @@ enum class ProviderKind(
     CUSTOM("自定义 JSON", needsBaseUrl = true),
     // 枚举名保留用于读取旧配置；0.6.7 起默认走控制台 Cookie，API Key 作为备用。
     QWEN_CLOUD_INDIVIDUAL("千问 Coding Plan", needsBaseUrl = true),
+    // 百炼 Individual（个人版 Token Plan）：控制台 access_token + /tokenplan/personal/api/v2/usage。
+    QWEN_TOKEN_PLAN("千问 Individual"),
 }
 
 /** 一个已保存的供应商配置 */
