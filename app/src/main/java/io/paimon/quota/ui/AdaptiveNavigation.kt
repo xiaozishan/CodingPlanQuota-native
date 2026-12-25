@@ -1,50 +1,64 @@
 package io.paimon.quota.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.catalog.components.LiquidBottomTab
-import com.kyant.backdrop.catalog.components.LiquidBottomTabs
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.InnerShadow
+import com.kyant.backdrop.shadow.Shadow
+import kotlin.math.roundToInt
 
 /**
- * 真·液态玻璃底栏：使用开源库 io.github.kyant0:backdrop 的 AGSL 折射/色散引擎，
- * 组件基于其官方示例 LiquidBottomTabs 改造（额度 | + | 设置）。
+ * 酷安 v16 风格液态玻璃底栏（Coolapk-style Liquid Glass Bottom Bar）
+ * 底层使用 io.github.kyant0:backdrop 的 AGSL lens 折射/色散 shader（与酷安 v16 同谱系）。
+ * 与官方教学示例的差别：选中水滴透镜泡「常态也带折射」，按酷安配方做薄边缘圈、轻磨砂与高光。
  */
 
 enum class QuotaDestination {
@@ -59,54 +73,182 @@ fun QuotaBottomDock(
     onSelect: (QuotaDestination) -> Unit,
     onAdd: () -> Unit,
 ) {
-    val selectedTabIndex = if (selected == QuotaDestination.SETTINGS) 2 else 0
-    var currentTab by remember { mutableIntStateOf(selectedTabIndex) }
+    val isLight = !isSystemInDarkTheme()
+    val primary = MaterialTheme.colorScheme.primary
+    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val barShape = RoundedCornerShape(32.dp)
+    val bubbleShape = RoundedCornerShape(26.dp)
 
+    // 选中泡中心槽位：0=额度（左），2=设置（右），中间跳过 1（+ 按钮），切换时跨弹跳过
+    val posAnim = remember { Animatable(if (selected == QuotaDestination.SETTINGS) 2f else 0f) }
     LaunchedEffect(selected) {
-        currentTab = selectedTabIndex
+        val target = if (selected == QuotaDestination.SETTINGS) 2f else 0f
+        posAnim.animateTo(
+            target,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f, visibilityThreshold = 0.01f),
+        )
     }
 
-    LiquidBottomTabs(
-        selectedTabIndex = { currentTab },
-        onTabSelected = { index ->
-            when (index) {
-                0 -> onSelect(QuotaDestination.HOME)
-                2 -> onSelect(QuotaDestination.SETTINGS)
-                else -> onAdd()
-            }
-        },
-        backdrop = backdrop,
-        tabsCount = 3,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 6.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        LiquidBottomTab(onClick = { currentTab = 0; onSelect(QuotaDestination.HOME) }) {
-            Icon(
-                imageVector = Icons.Filled.Home,
-                contentDescription = "额度",
-                modifier = Modifier.size(20.dp),
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(62.dp)
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { barShape },
+                    effects = {
+                        vibrancy()
+                        blur(5f.dp.toPx())
+                        lens(
+                            refractionHeight = 12f.dp.toPx(),
+                            refractionAmount = 24f.dp.toPx(),
+                            depthEffect = true,
+                            chromaticAberration = true,
+                        )
+                    },
+                    highlight = { Highlight.Default },
+                    shadow = { Shadow(radius = 10.dp, alpha = if (isLight) 0.10f else 0.22f) },
+                    onDrawSurface = {
+                        drawRect(
+                            if (isLight) Color.White.copy(alpha = 0.24f)
+                            else Color(0xFF16181F).copy(alpha = 0.30f)
+                        )
+                    },
+                ),
+        ) {
+            val density = LocalDensity.current
+            val slotWidthPx = constraints.maxWidth / 3f
+
+            // 常态折射液态玻璃水滴泡（不再依赖按压 progress 才折射）
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset((posAnim.value * slotWidthPx).roundToInt(), 0) }
+                    .width(with(density) { slotWidthPx.toDp() })
+                    .padding(horizontal = 5.dp)
+                    .height(62.dp)
+                    .padding(vertical = 5.dp)
+                    .height(52.dp)
+                    .drawBackdrop(
+                        backdrop = backdrop,
+                        shape = { bubbleShape },
+                        effects = {
+                            vibrancy()
+                            lens(
+                                refractionHeight = 7f.dp.toPx(),
+                                refractionAmount = 14f.dp.toPx(),
+                                depthEffect = true,
+                                chromaticAberration = true,
+                            )
+                        },
+                        highlight = { Highlight.Default },
+                        innerShadow = { InnerShadow(radius = 6.dp, alpha = 0.12f) },
+                        onDrawSurface = {
+                            drawRect(
+                                if (isLight) Color.White.copy(alpha = 0.30f)
+                                else Color.White.copy(alpha = 0.10f)
+                            )
+                        },
+                    ),
             )
-            Spacer(Modifier.height(1.dp))
-            Text(text = "额度", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val isHome = selected == QuotaDestination.HOME
+                CoolapkTab(
+                    icon = Icons.Filled.Home,
+                    label = "额度",
+                    active = isHome,
+                    activeColor = primary,
+                    inactiveColor = inactiveColor,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelect(QuotaDestination.HOME) },
+                )
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(if (isLight) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f))
+                            .border(
+                                1.dp,
+                                Color.White.copy(alpha = if (isLight) 0.65f else 0.22f),
+                                CircleShape,
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onAdd,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = "添加",
+                            tint = primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                CoolapkTab(
+                    icon = Icons.Filled.Settings,
+                    label = "设置",
+                    active = !isHome,
+                    activeColor = primary,
+                    inactiveColor = inactiveColor,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelect(QuotaDestination.SETTINGS) },
+                )
+            }
         }
-        LiquidBottomTab(onClick = { onAdd() }) {
-            Icon(
-                imageVector = Icons.Filled.Add,
-                contentDescription = "添加",
-                modifier = Modifier.size(24.dp),
+    }
+}
+
+@Composable
+private fun CoolapkTab(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    activeColor: Color,
+    inactiveColor: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
             )
-        }
-        LiquidBottomTab(onClick = { currentTab = 2; onSelect(QuotaDestination.SETTINGS) }) {
-            Icon(
-                imageVector = Icons.Filled.Settings,
-                contentDescription = "设置",
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.height(1.dp))
-            Text(text = "设置", fontSize = 11.sp, fontWeight = FontWeight.Medium)
-        }
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (active) activeColor else inactiveColor,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (active) activeColor else inactiveColor,
+        )
     }
 }
 
@@ -133,7 +275,8 @@ fun QuotaSideDock(
                     shape = { RoundedCornerShape(24.dp) },
                     effects = {
                         vibrancy()
-                        blur(20f.dp.toPx())
+                        blur(16f.dp.toPx())
+                        lens(10f.dp.toPx(), 20f.dp.toPx(), depthEffect = true, chromaticAberration = false)
                     },
                 ),
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.2f),
@@ -144,9 +287,9 @@ fun QuotaSideDock(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                androidx.compose.material3.FilledTonalButton(onClick = { onSelect(QuotaDestination.HOME) }) { Text("额度", fontSize = 12.sp) }
-                androidx.compose.material3.FilledTonalButton(onClick = onAdd) { Icon(Icons.Filled.Add, "添加") }
-                androidx.compose.material3.FilledTonalButton(onClick = { onSelect(QuotaDestination.SETTINGS) }) { Text("设置", fontSize = 12.sp) }
+                FilledTonalButton(onClick = { onSelect(QuotaDestination.HOME) }) { Text("额度", fontSize = 12.sp) }
+                FilledTonalButton(onClick = onAdd) { Icon(Icons.Filled.Add, "添加") }
+                FilledTonalButton(onClick = { onSelect(QuotaDestination.SETTINGS) }) { Text("设置", fontSize = 12.sp) }
             }
         }
     }
