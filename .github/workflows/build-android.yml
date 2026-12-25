@@ -9,7 +9,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -24,19 +24,33 @@ jobs:
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
           SDKM=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)
-          echo "SDKM=$SDKM"
           yes | "$SDKM" --licenses > /dev/null 2>&1 || true
           "$SDKM" "platforms;android-36" "build-tools;35.0.0" "platform-tools"
 
-      - name: Set up Gradle 8.9
+      - name: Set up Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
 
-      - name: Generate signing keystore
+      - name: Prepare permanent release keystore
+        env:
+          STORE_PASS: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
         run: |
-          keytool -genkeypair -v -keystore "$RUNNER_TEMP/debug.keystore" -storetype JKS -keyalg RSA -keysize 2048 -validity 10000 -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug"
-          printf "storeFile=%s\nstorePassword=android\nkeyAlias=androiddebugkey\nkeyPassword=android\n" "$RUNNER_TEMP/debug.keystore" > keystore.properties
+          mkdir -p "$RUNNER_TEMP/ks_backup"
+          if [ -n "$KEY_B64" ]; then
+            echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "Using keystore from GitHub Secrets"
+          else
+            keytool -genkeypair -v -keystore "$RUNNER_TEMP/release.jks" -storetype JKS -keyalg RSA -keysize 4096 -validity 36500 \
+              -alias "$KEY_ALIAS" -storepass "$STORE_PASS" -keypass "$KEY_PASS" \
+              -dname "CN=QuotaGauge Release, OU=Release, O=QuotaGauge, C=CN"
+            cp "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/ks_backup/release.jks"
+            echo "Generated initial permanent keystore (will be backed up in artifact)"
+          fi
+          printf "storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n" "$RUNNER_TEMP/release.jks" "$STORE_PASS" "$KEY_ALIAS" "$KEY_PASS" > keystore.properties
 
       - name: Build release APK
         run: |
@@ -46,13 +60,20 @@ jobs:
       - name: Package APK and checksum
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk out/QuotaGauge_v0.8.5.apk
+          cp app/build/outputs/apk/release/app-release.apk out/QuotaGauge_v0.8.6.apk
           cd out
-          sha256sum QuotaGauge_v0.8.5.apk > QuotaGauge_v0.8.5.apk.sha256
+          sha256sum QuotaGauge_v0.8.6.apk > QuotaGauge_v0.8.6.apk.sha256
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: QuotaGauge-android-0.8.5
+          name: QuotaGauge-android-0.8.6
           path: out/
           if-no-files-found: error
+
+      - name: Upload keystore backup (only when newly generated)
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-keystore-backup
+          path: ${{ runner.temp }}/ks_backup/release.jks
+          if-no-files-found: ignore

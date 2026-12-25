@@ -121,6 +121,71 @@ class Prefs(context: Context) {
         sp.edit().putString("providers", arr.toString()).apply()
     }
 
+
+    /** 导出全部配置与明文凭据为备份 JSON（用于跨设备或换签名迁移）。 */
+    fun exportBackupJson(): String {
+        val arr = JSONArray()
+        loadProviders().forEach { p ->
+            val extraObj = JSONObject()
+            p.extra.forEach { (k, v) -> extraObj.put(k, v) }
+            arr.put(
+                JSONObject()
+                    .put("id", p.id)
+                    .put("kind", p.kind.name)
+                    .put("name", p.name)
+                    .put("baseUrl", p.baseUrl)
+                    .put("token", p.token)
+                    .put("extra", extraObj)
+            )
+        }
+        return JSONObject()
+            .put("app", "CodingPlanQuota")
+            .put("format", 1)
+            .put("exportedAt", java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()))
+            .put("themeMode", themeMode)
+            .put("mergeAccounts", mergeAccounts)
+            .put("autoRefreshEnabled", autoRefreshEnabled)
+            .put("autoRefreshIntervalSeconds", autoRefreshIntervalSeconds)
+            .put("providers", arr)
+            .toString(2)
+    }
+
+    /** 从备份 JSON 恢复全部配置与密钥（自动用本机 Keystore 加密保存），返回恢复的账号数。 */
+    fun importBackupJson(raw: String): Int {
+        val root = JSONObject(raw)
+        val arr = root.optJSONArray("providers")
+            ?: throw IllegalArgumentException("备份文件中没有 providers 字段，格式不正确")
+        val list = mutableListOf<Provider>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val kind = runCatching { ProviderKind.valueOf(o.optString("kind")) }.getOrDefault(ProviderKind.CUSTOM)
+            val extraObj = o.optJSONObject("extra")
+            val extra = mutableMapOf<String, String>()
+            if (extraObj != null) {
+                extraObj.keys().forEach { k -> extra[k] = extraObj.optString(k) }
+            }
+            val token = o.optString("token").ifBlank { o.optString("apiKey") }
+            list.add(
+                Provider(
+                    id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                    kind = kind,
+                    name = o.optString("name", kind.label),
+                    baseUrl = o.optString("baseUrl"),
+                    token = token,
+                    extra = extra,
+                )
+            )
+        }
+        saveProviders(list)
+        if (root.has("themeMode")) themeMode = root.optString("themeMode")
+        if (root.has("mergeAccounts")) mergeAccounts = root.optBoolean("mergeAccounts")
+        if (root.has("autoRefreshEnabled")) autoRefreshEnabled = root.optBoolean("autoRefreshEnabled")
+        if (root.has("autoRefreshIntervalSeconds")) {
+            autoRefreshIntervalSeconds = root.optInt("autoRefreshIntervalSeconds")
+        }
+        return list.size
+    }
+
     fun putCache(id: String, payload: String) {
         sp.edit().putString("cache:$id", payload).apply()
     }
