@@ -30,7 +30,7 @@ import io.paimon.quota.data.ProviderKind
 import io.paimon.quota.data.QuotaApi
 import io.paimon.quota.data.QuotaResult
 import io.paimon.quota.data.provider.GeminiWebQuota
-import io.paimon.quota.ui.AddProviderSheet
+import io.paimon.quota.ui.AddProviderPage
 import io.paimon.quota.ui.EditScreen
 import io.paimon.quota.ui.HomeScreen
 import io.paimon.quota.ui.QuotaBottomDock
@@ -54,6 +54,7 @@ private sealed interface Screen {
         val initialKind: ProviderKind = ProviderKind.DEEPSEEK,
     ) : Screen
     data object Settings : Screen
+    data object Add : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -89,7 +90,6 @@ private fun AppRoot(prefs: Prefs) {
         mutableStateOf(prefs.autoRefreshIntervalSeconds)
     }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
-    var showAddSheet by rememberSaveable { mutableStateOf(false) }
     var providers by remember { mutableStateOf(prefs.loadProviders()) }
     // 首次组合同步读取本地成功结果；网络刷新只在界面渲染后进行。
     var results by remember { mutableStateOf(prefs.loadQuotaResults()) }
@@ -206,7 +206,7 @@ private fun AppRoot(prefs: Prefs) {
                                 backdrop = liquidBackdrop,
                                 selected = selectedDestination,
                                 onSelect = onDestinationSelect,
-                                onAdd = { showAddSheet = true },
+                                onAdd = { screen = Screen.Add },
                             )
                         }
                     },
@@ -218,7 +218,7 @@ private fun AppRoot(prefs: Prefs) {
                                 backdrop = liquidBackdrop,
                                 selected = selectedDestination,
                                 onSelect = onDestinationSelect,
-                                onAdd = { showAddSheet = true },
+                                onAdd = { screen = Screen.Add },
                             )
                         }
 
@@ -266,6 +266,13 @@ private fun AppRoot(prefs: Prefs) {
                     },
                 )
 
+                Screen.Add -> AddProviderPage(
+                    onDismiss = { screen = Screen.Home },
+                    onSelect = { kind ->
+                        screen = Screen.Edit(null, kind)
+                    },
+                )
+
                 Screen.Settings -> SettingsScreen(
                     mode = mode,
                     onModeChange = { m ->
@@ -303,15 +310,6 @@ private fun AppRoot(prefs: Prefs) {
                     }
                 }
 
-                if (showAddSheet) {
-                    AddProviderSheet(
-                        onDismiss = { showAddSheet = false },
-                        onSelect = { kind ->
-                            showAddSheet = false
-                            screen = Screen.Edit(null, kind)
-                        },
-                    )
-                }
             }
         }
     }
