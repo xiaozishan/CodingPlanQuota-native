@@ -306,17 +306,13 @@ internal object AntigravityProvider {
             }
         }
 
-        val familyLabels = linkedMapOf(
+        val familyLabels = mapOf(
             "claude" to "Claude 池",
             "gemini" to "Gemini 池",
-            "argon" to "Gemini 4 Argon",
         )
-        val orderedFamilies = mutableListOf<String>()
-        for (k in familyLabels.keys) {
-            if (k in summaryPools || k in sessionBuckets) orderedFamilies.add(k)
-        }
-        for (k in summaryPools.keys + sessionBuckets.keys) {
-            if (k !in orderedFamilies) orderedFamilies.add(k)
+        // 严格只展示 Claude 池与 Gemini 池两个池子，Argon 相关额度并入 Gemini 池，不单独成卡
+        val orderedFamilies = listOf("claude", "gemini").filter { k ->
+            k in summaryPools || k in sessionBuckets
         }
 
         val tiers = mutableListOf<Tier>()
@@ -387,14 +383,11 @@ internal object AntigravityProvider {
     private fun summaryFamily(bucketId: String, groupId: String, groupName: String, extra: String = ""): String {
         val b = bucketId.lowercase(Locale.US)
         val all = "$b $groupId $groupName $extra".lowercase(Locale.US).replace('_', ' ').replace('-', ' ')
-        if (all.contains("argon") || Regex("""gemini\s*4""").containsMatchIn(all)) return "argon"
         val isClaude = Regex("""(?<![a-z0-9])3p(?![a-z0-9])""").containsMatchIn(b) ||
-            b.contains("claude") || b.contains("gpt") || b.contains("third party") ||
-            all.contains("claude") || all.contains("gpt") || all.contains("third party") || all.contains("thirdparty")
-        if (isClaude) return "claude"
-        if (all.contains("gemini")) return "gemini"
-        // 未命中关键词时不直接丢弃整个桶（避免某个池整池消失），暂归 Gemini 主池并记录组名
-        return "gemini"
+            b.startsWith("claude") || b.contains("gpt") || b.contains("third party") ||
+            groupName.lowercase(Locale.US).contains("claude") || groupName.lowercase(Locale.US).contains("gpt") ||
+            groupId.lowercase(Locale.US).contains("third-party") || groupId.lowercase(Locale.US).contains("third party")
+        return if (isClaude) "claude" else "gemini"
     }
 
     private fun windowKindOf(item: JSONObject): String {
@@ -542,9 +535,8 @@ internal object AntigravityProvider {
     }
 
     private fun poolKeyForModel(model: String): String? = when {
-        "argon" in model -> "argon"
         "claude" in model || "gpt" in model || "3p" in model -> "claude"
-        "gemini" in model -> "gemini"
+        "gemini" in model || "argon" in model -> "gemini"
         else -> null
     }
 
