@@ -149,7 +149,7 @@ fun HomeScreen(
                         contentType = "transparent-spacer",
                     ) {
                         // 只提供滚动余量，不绘制背景；60dp Dock + 24dp 底部外边距。
-                        Box(Modifier.fillMaxWidth().height(84.dp))
+                        Box(Modifier.fillMaxWidth().height(108.dp))
                     }
                 }
             }

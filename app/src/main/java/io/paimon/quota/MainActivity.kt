@@ -50,7 +50,6 @@ import io.paimon.quota.ui.EditScreen
 import io.paimon.quota.ui.HomeScreen
 import io.paimon.quota.ui.QuotaBottomDock
 import io.paimon.quota.ui.QuotaDestination
-import io.paimon.quota.ui.QuotaSideDock
 import io.paimon.quota.ui.QuotaTheme
 import io.paimon.quota.ui.SettingsScreen
 import io.paimon.quota.ui.ThemeMode
@@ -236,7 +235,6 @@ private fun AppRoot(prefs: Prefs) {
                     drawRect(bgColor)
                     drawContent()
                 }
-                val sideDock = maxWidth >= 600.dp
                 val selectedDestination = if (screen == Screen.Settings) {
                     QuotaDestination.SETTINGS
                 } else {
@@ -280,27 +278,16 @@ private fun AppRoot(prefs: Prefs) {
                     containerColor = bgColor,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     bottomBar = {
-                        if (!sideDock) {
-                            QuotaBottomDock(
-                                backdrop = liquidBackdrop,
-                                selected = selectedDestination,
-                                onSelect = onDestinationSelect,
-                                onAdd = { openAddPage() },
-                                onAddOrigin = { addOrigin = it },
-                            )
-                        }
+                        QuotaBottomDock(
+                            backdrop = liquidBackdrop,
+                            selected = selectedDestination,
+                            onSelect = onDestinationSelect,
+                            onAdd = { openAddPage() },
+                            onAddOrigin = { addOrigin = it },
+                        )
                     },
                 ) { _ ->
                     Row(Modifier.fillMaxSize()) {
-                        if (sideDock) {
-                            QuotaSideDock(
-                                backdrop = liquidBackdrop,
-                                selected = selectedDestination,
-                                onSelect = onDestinationSelect,
-                                onAdd = { openAddPage() },
-                            )
-                        }
-
                         Box(
                             Modifier
                                 .weight(1f)
