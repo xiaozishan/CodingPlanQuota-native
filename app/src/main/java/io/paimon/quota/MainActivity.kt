@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
 private fun AppRoot(prefs: Prefs) {
     var mode by rememberSaveable { mutableStateOf(ThemeMode.from(prefs.themeMode)) }
     var mergeAccounts by rememberSaveable { mutableStateOf(prefs.mergeAccounts) }
+    var displayMode by rememberSaveable { mutableStateOf(prefs.displayMode) }
     var autoRefreshEnabled by rememberSaveable { mutableStateOf(prefs.autoRefreshEnabled) }
     var autoRefreshIntervalSeconds by rememberSaveable {
         mutableStateOf(prefs.autoRefreshIntervalSeconds)
@@ -310,6 +311,11 @@ private fun AppRoot(prefs: Prefs) {
                                         queryGeneration++
                                     },
                                     mergeAccounts = mergeAccounts,
+                                    displayMode = displayMode,
+                                    onDisplayModeChange = { m ->
+                                        displayMode = m
+                                        prefs.displayMode = m
+                                    },
                                 )
 
                                 is Screen.Edit -> EditScreen(
@@ -343,6 +349,11 @@ private fun AppRoot(prefs: Prefs) {
                                         mode = m
                                         prefs.themeMode = m.key
                                     },
+                                    displayMode = displayMode,
+                                    onDisplayModeChange = { m ->
+                                        displayMode = m
+                                        prefs.displayMode = m
+                                    },
                                     mergeAccounts = mergeAccounts,
                                     onMergeAccountsChange = { enabled ->
                                         mergeAccounts = enabled
@@ -363,6 +374,7 @@ private fun AppRoot(prefs: Prefs) {
                                         providers = prefs.loadProviders()
                                         results = prefs.loadQuotaResults()
                                         mode = ThemeMode.from(prefs.themeMode)
+                                        displayMode = prefs.displayMode
                                         mergeAccounts = prefs.mergeAccounts
                                         autoRefreshEnabled = prefs.autoRefreshEnabled
                                         autoRefreshIntervalSeconds = prefs.autoRefreshIntervalSeconds

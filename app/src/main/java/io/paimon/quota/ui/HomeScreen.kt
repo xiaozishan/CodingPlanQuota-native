@@ -1,4 +1,4 @@
-﻿package io.paimon.quota.ui
+package io.paimon.quota.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -54,6 +54,8 @@ fun HomeScreen(
     onEdit: (Provider) -> Unit,
     onDelete: (List<Provider>) -> Unit,
     mergeAccounts: Boolean,
+    displayMode: String,
+    onDisplayModeChange: (String) -> Unit,
 ) {
     var rawJson by remember { mutableStateOf<String?>(null) }
     val cardGroups = remember(providers, mergeAccounts) {
@@ -100,7 +102,7 @@ fun HomeScreen(
                         span = { GridItemSpan(maxLineSpan) },
                         contentType = "header",
                     ) {
-                        HomeHeader(loading = loading, onRefresh = onRefresh)
+                        HomeHeader(loading = loading, onRefresh = onRefresh, displayMode = displayMode, onDisplayModeChange = onDisplayModeChange)
                     }
                     if (cardGroups.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -128,6 +130,7 @@ fun HomeScreen(
                         ) {
                             if (group.size > 1) {
                                 MergedProviderCard(
+                                    displayMode = displayMode,
                                     accounts = group,
                                     results = results,
                                     onEdit = onEdit,
@@ -135,6 +138,7 @@ fun HomeScreen(
                                 )
                             } else {
                                 ProviderCard(
+                                    displayMode = displayMode,
                                     p = p,
                                     r = results[p.id],
                                     onClick = { onEdit(p) },
@@ -165,20 +169,64 @@ fun HomeScreen(
 private fun HomeHeader(
     loading: Boolean,
     onRefresh: () -> Unit,
+    displayMode: String,
+    onDisplayModeChange: (String) -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "额度盘",
+                fontSize = 30.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            TextButton(onClick = onRefresh, enabled = !loading, shape = UiShapes.Control) {
+                Text(if (loading) "刷新中" else "刷新")
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        DisplayModeSegment(displayMode = displayMode, onSelect = onDisplayModeChange)
+    }
+}
+
+@Composable
+fun DisplayModeSegment(
+    displayMode: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val normalized = if (displayMode == "bars") "bars" else "speedometer"
+    val options = listOf("speedometer" to "速度表", "bars" to "横条")
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = UiShapes.Control,
+        color = MaterialTheme.colorScheme.surfaceVariant,
     ) {
-        Text(
-            "额度盘",
-            fontSize = 30.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        TextButton(onClick = onRefresh, enabled = !loading, shape = UiShapes.Control) {
-            Text(if (loading) "刷新中" else "刷新")
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            options.forEach { (key, label) ->
+                val selected = normalized == key
+                Surface(
+                    onClick = { if (!selected) onSelect(key) },
+                    modifier = Modifier.weight(1f),
+                    shape = UiShapes.Control,
+                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
         }
     }
 }
@@ -292,6 +340,7 @@ private fun SwipeDeleteCard(
 
 @Composable
 private fun MergedProviderCard(
+    displayMode: String,
     accounts: List<Provider>,
     results: Map<String, QuotaResult>,
     onEdit: (Provider) -> Unit,
@@ -327,9 +376,11 @@ private fun MergedProviderCard(
             }
             Spacer(Modifier.height(8.dp))
             if (showBalances) {
-                BalanceGaugeGroup(accounts = accounts, results = results, onEdit = onEdit)
+                if (displayMode == "bars") BalanceBarGroup(accounts = accounts, results = results, onEdit = onEdit)
+                else BalanceGaugeGroup(accounts = accounts, results = results, onEdit = onEdit)
             } else {
-                AccountTierGaugeGrid(accounts = accounts, results = results, onEdit = onEdit)
+                if (displayMode == "bars") AccountTierBarGrid(accounts = accounts, results = results, onEdit = onEdit)
+                else AccountTierGaugeGrid(accounts = accounts, results = results, onEdit = onEdit)
                 accounts.forEachIndexed { index, provider ->
                     val r = results[provider.id]
                     if (r == null || !r.ok || r.tiers.isEmpty()) {
@@ -345,6 +396,7 @@ private fun MergedProviderCard(
                             p = provider,
                             r = r,
                             onShowRaw = onShowRaw,
+                            displayMode = displayMode,
                         )
                     } else {
                         if (!r.message.isNullOrBlank()) {
@@ -374,6 +426,7 @@ private fun MergedProviderCard(
 
 @Composable
 private fun ProviderCard(
+    displayMode: String,
     p: Provider,
     r: QuotaResult?,
     onClick: () -> Unit,
@@ -407,7 +460,7 @@ private fun ProviderCard(
 
             Spacer(Modifier.height(8.dp))
 
-            ProviderResultContent(p = p, r = r, onShowRaw = onShowRaw)
+            ProviderResultContent(p = p, r = r, onShowRaw = onShowRaw, displayMode = displayMode)
         }
     }
 }
@@ -417,6 +470,7 @@ private fun ProviderResultContent(
     p: Provider,
     r: QuotaResult?,
     onShowRaw: (String) -> Unit,
+    displayMode: String = "speedometer",
 ) {
     when {
         r == null -> Text(
@@ -442,10 +496,10 @@ private fun ProviderResultContent(
             )
         }
 
-        r.balanceAmount != null -> BalanceGauge(
-            balance = r.balanceAmount,
-            balanceText = r.balanceText,
-        )
+        r.balanceAmount != null -> {
+            if (displayMode == "bars") BalanceBar(balance = r.balanceAmount, balanceText = r.balanceText)
+            else BalanceGauge(balance = r.balanceAmount, balanceText = r.balanceText)
+        }
 
         r.balanceText != null -> Text(
             r.balanceText,
@@ -454,7 +508,7 @@ private fun ProviderResultContent(
             color = MaterialTheme.colorScheme.onSurface,
         )
 
-        else -> TierGaugeGrid(r.tiers)
+        else -> if (displayMode == "bars") TierBarGrid(r.tiers) else TierGaugeGrid(r.tiers)
     }
 
     if (p.kind != ProviderKind.GEMINI && r != null && r.ok && !r.message.isNullOrBlank()) {

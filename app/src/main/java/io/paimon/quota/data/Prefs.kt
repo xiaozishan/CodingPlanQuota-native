@@ -24,6 +24,12 @@ class Prefs(context: Context) {
             sp.edit().putString("theme", value).apply()
         }
 
+    var displayMode: String
+        get() = if (sp.getString("display_mode", "speedometer") == "bars") "bars" else "speedometer"
+        set(value) {
+            sp.edit().putString("display_mode", if (value == "bars") "bars" else "speedometer").apply()
+        }
+
     var mergeAccounts: Boolean
         get() = if (sp.contains("merge_accounts")) {
             sp.getBoolean("merge_accounts", true)

@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.sp
 fun SettingsScreen(
     mode: ThemeMode,
     onModeChange: (ThemeMode) -> Unit,
+    displayMode: String,
+    onDisplayModeChange: (String) -> Unit,
     mergeAccounts: Boolean,
     onMergeAccountsChange: (Boolean) -> Unit,
     autoRefreshEnabled: Boolean,
@@ -123,6 +125,24 @@ fun SettingsScreen(
                     RadioButton(selected = mode == m, onClick = { onModeChange(m) })
                     Text(
                         m.label,
+                        modifier = Modifier.padding(start = 8.dp, top = 12.dp),
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("显示样式", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            listOf("speedometer" to "速度表（圆环仪表）", "bars" to "横条（横向进度条）").forEach { (key, label) ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.Start,
+                ) {
+                    RadioButton(
+                        selected = (if (displayMode == "bars") "bars" else "speedometer") == key,
+                        onClick = { onDisplayModeChange(key) },
+                    )
+                    Text(
+                        label,
                         modifier = Modifier.padding(start = 8.dp, top = 12.dp),
                         color = MaterialTheme.colorScheme.onBackground,
                     )

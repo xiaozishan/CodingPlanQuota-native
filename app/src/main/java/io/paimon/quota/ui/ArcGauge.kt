@@ -1,4 +1,4 @@
-﻿package io.paimon.quota.ui
+package io.paimon.quota.ui
 
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.Canvas
@@ -40,7 +40,7 @@ import kotlin.math.roundToInt
 private const val GAUGE_START_ANGLE = 135f
 private const val GAUGE_SWEEP_ANGLE = 270f
 
-private enum class GaugeKind {
+internal enum class GaugeKind {
     USAGE,
     BALANCE,
 }
@@ -380,7 +380,7 @@ private fun ArcGauge(
     }
 }
 
-private fun gaugeColorAt(kind: GaugeKind, percent: Double): Color {
+internal fun gaugeColorAt(kind: GaugeKind, percent: Double): Color {
     val value = percent.coerceIn(0.0, 100.0)
     val severity = if (kind == GaugeKind.USAGE) value else 100.0 - value
     val hue = (120.0 * (1.0 - severity / 100.0)).toFloat()
