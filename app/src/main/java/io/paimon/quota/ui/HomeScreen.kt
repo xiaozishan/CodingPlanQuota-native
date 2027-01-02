@@ -102,7 +102,7 @@ fun HomeScreen(
                         span = { GridItemSpan(maxLineSpan) },
                         contentType = "header",
                     ) {
-                        HomeHeader(loading = loading, onRefresh = onRefresh, displayMode = displayMode, onDisplayModeChange = onDisplayModeChange)
+                        HomeHeader(loading = loading, onRefresh = onRefresh)
                     }
                     if (cardGroups.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -169,8 +169,6 @@ fun HomeScreen(
 private fun HomeHeader(
     loading: Boolean,
     onRefresh: () -> Unit,
-    displayMode: String,
-    onDisplayModeChange: (String) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -188,8 +186,6 @@ private fun HomeHeader(
                 Text(if (loading) "刷新中" else "刷新")
             }
         }
-        Spacer(Modifier.height(10.dp))
-        DisplayModeSegment(displayMode = displayMode, onSelect = onDisplayModeChange)
     }
 }
 
